@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.musick.app</id>
+  <name>musick</name>
+  <summary>Utilitarian neutral-black pure-audio music streaming desktop client</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      musick is a fast, strictly cookie-less desktop music streaming application for Linux and
+      Windows built with Rust, Tauri, and React. It delivers pure uncolored audio playback via
+      libmpv, instant search with autosuggest, synced lyrics, and a local SQLite library.
+    </p>
+  </description>
+  <launchable type="desktop-id">musick.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Music</category>
+    <category>Player</category>
+  </categories>
+</component>

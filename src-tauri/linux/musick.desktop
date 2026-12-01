@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=musick
+GenericName=Music Streaming Client
+Comment=Utilitarian neutral-black pure-audio music streaming client
+Exec=musick %U
+Icon=musick
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=musick
+Keywords=music;streaming;audio;player;lossless;

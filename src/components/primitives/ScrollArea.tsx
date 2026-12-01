@@ -1,0 +1,46 @@
+import * as RadixScrollArea from "@radix-ui/react-scroll-area";
+import type { ReactNode, Ref } from "react";
+
+import { cn } from "@/lib/cn";
+
+export function ScrollArea({
+  children,
+  className,
+  viewportClassName,
+  viewportRef,
+  orientation = "vertical",
+}: {
+  children: ReactNode;
+  className?: string;
+  viewportClassName?: string;
+  viewportRef?: Ref<HTMLDivElement>;
+  orientation?: "vertical" | "horizontal" | "both";
+}) {
+  return (
+    <RadixScrollArea.Root className={cn("relative overflow-hidden", className)}>
+      <RadixScrollArea.Viewport
+        ref={viewportRef}
+        className={cn("h-full w-full rounded-[inherit]", viewportClassName)}
+      >
+        {children}
+      </RadixScrollArea.Viewport>
+      {orientation !== "horizontal" ? (
+        <RadixScrollArea.Scrollbar
+          orientation="vertical"
+          className="flex w-2 touch-none p-0.5 transition-colors select-none"
+        >
+          <RadixScrollArea.Thumb className="relative flex-1 rounded-full bg-text-muted/35 transition-colors duration-fast hover:bg-text-secondary/60" />
+        </RadixScrollArea.Scrollbar>
+      ) : null}
+      {orientation !== "vertical" ? (
+        <RadixScrollArea.Scrollbar
+          orientation="horizontal"
+          className="flex h-2 flex-col touch-none p-0.5 transition-colors select-none"
+        >
+          <RadixScrollArea.Thumb className="relative flex-1 rounded-full bg-text-muted/35 transition-colors duration-fast hover:bg-text-secondary/60" />
+        </RadixScrollArea.Scrollbar>
+      ) : null}
+      <RadixScrollArea.Corner />
+    </RadixScrollArea.Root>
+  );
+}

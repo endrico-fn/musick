@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+/*
+ * musick Centralized Design Tokens (Single Source of Truth)
+ * Aesthetic: Strict Monochrome Utilitarian Neutral-Black
+ * Typography: Strictly 4 Fixed Scale Levels (not a GUI option)
+ */
+@theme {
+  /* Surface Hierarchy — Obsidian Neutral Black */
+  --color-bg-void: #09090b;
+  --color-bg-surface: #101013;
+  --color-bg-elevated: #16161a;
+  --color-bg-hover: #1d1d23;
+  --color-bg-active: #24242c;
+
+  /* Crisp 1px Structural Borders */
+  --color-border-subtle: #202027;
+  --color-border-strong: #32323d;
+
+  /* Monochrome Text Hierarchy */
+  --color-text-primary: #f4f4f6;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #686873;
+
+  /* Single Utilitarian Accent & Semantic Status */
+  --color-accent: #f4f4f6;
+  --color-accent-fg: #09090b;
+  --color-danger: #e05a47;
+  --color-live: #10b981;
+
+  /* Font Stacks */
+  --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Strictly 4 Fixed Font Size Levels (enforced across all components) */
+  --text-meta: 0.6875rem;
+  --text-meta--line-height: 1rem;
+  --text-meta--letter-spacing: 0.02em;
+
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--letter-spacing: -0.005em;
+
+  --text-section: 1rem;
+  --text-section--line-height: 1.45rem;
+  --text-section--letter-spacing: -0.015em;
+
+  --text-display: 1.5rem;
+  --text-display--line-height: 2rem;
+  --text-display--letter-spacing: -0.025em;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Utilitarian Motion Curves & Durations */
+  --ease-utilitarian: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-view: 220ms;
+}

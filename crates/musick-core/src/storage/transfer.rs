@@ -1,0 +1,110 @@
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+
+use crate::domain::{
+    AlbumSummary, ArtistSummary, ArtworkAspect, PlaylistDetail, Track, TrackSourceKind,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryExport {
+    pub schema_version: u32,
+    pub exported_at: String,
+    pub liked_tracks: Vec<Track>,
+    pub playlists: Vec<PlaylistDetail>,
+    pub saved_albums: Vec<AlbumSummary>,
+    pub followed_artists: Vec<ArtistSummary>,
+}
+
+pub fn export_m3u8(playlist_name: &str, tracks: &[Track]) -> String {
+    let mut out = String::from("#EXTM3U\n");
+    let _ = writeln!(out, "#PLAYLIST:{playlist_name}");
+    for track in tracks {
+        let secs = if track.duration_secs == 0 {
+            -1
+        } else {
+            track.duration_secs as i64
+        };
+        let _ = writeln!(out, "#EXTINF:{secs},{} - {}", track.artist, track.title);
+        let _ = writeln!(out, "{}", track.watch_url());
+    }
+    out
+}
+
+pub fn parse_m3u8(content: &str) -> (Option<String>, Vec<Track>) {
+    let mut playlist_name = None;
+    let mut tracks = Vec::new();
+    let mut pending_meta: Option<(u64, String, String)> = None;
+
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("#PLAYLIST:") {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                playlist_name = Some(trimmed.to_string());
+            }
+            continue;
+        }
+        if let Some(extinf) = line.strip_prefix("#EXTINF:") {
+            pending_meta = parse_extinf(extinf);
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(video_id) = extract_video_id(line) {
+            let (duration_secs, artist, title) = pending_meta
+                .take()
+                .unwrap_or_else(|| (0, "Unknown Artist".to_string(), format!("Track {video_id}")));
+            tracks.push(Track {
+                id: video_id,
+                title,
+                artist,
+                artist_id: None,
+                album: None,
+                album_id: None,
+                duration_secs,
+                thumbnail_url: None,
+                explicit: false,
+                source_kind: TrackSourceKind::AudioTrack,
+                artwork_aspect: ArtworkAspect::Square,
+            });
+        }
+    }
+
+    (playlist_name, tracks)
+}
+
+fn parse_extinf(extinf: &str) -> Option<(u64, String, String)> {
+    let (dur_part, title_part) = extinf.split_once(',')?;
+    let duration = dur_part.trim().parse::<i64>().unwrap_or(0).max(0) as u64;
+    let trimmed = title_part.trim();
+    if let Some((artist, title)) = trimmed.split_once(" - ") {
+        Some((
+            duration,
+            artist.trim().to_string(),
+            title.trim().to_string(),
+        ))
+    } else {
+        Some((duration, "Unknown Artist".to_string(), trimmed.to_string()))
+    }
+}
+
+fn extract_video_id(line: &str) -> Option<String> {
+    if let Some((_, query)) = line.split_once("v=") {
+        let id = query.split('&').next()?.trim();
+        if !id.is_empty() {
+            return Some(id.to_string());
+        }
+    }
+    if let Some((_, rest)) = line.split_once("youtu.be/") {
+        let id = rest.split(['?', '&', '/']).next()?.trim();
+        if !id.is_empty() {
+            return Some(id.to_string());
+        }
+    }
+    None
+}

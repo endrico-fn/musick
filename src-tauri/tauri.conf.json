@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "musick",
+  "version": "0.2.0",
+  "identifier": "dev.musick.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "musick",
+        "width": 1240,
+        "height": 780,
+        "minWidth": 960,
+        "minHeight": 620,
+        "decorations": false,
+        "center": true,
+        "backgroundColor": "#09090B"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' https: data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Utilitarian neutral-black pure-audio music streaming client",
+    "longDescription": "Modern, strictly cookie-less desktop music streaming application for Linux and Windows featuring pure-audio libmpv playback, instant autosuggest search, synced lyrics, and local SQLite library management.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": [
+      "resources/*"
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml"
+        }
+      },
+      "rpm": {
+        "depends": ["webkit2gtk4.1", "gtk3"],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml"
+        }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}
