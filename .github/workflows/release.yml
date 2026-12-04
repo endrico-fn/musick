@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Pre-Release Verification
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Verify frontend checks & build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check:frontend
+          pnpm build
+
+      - name: Verify Rust formatting, Clippy & unit tests
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-22.04
+            bundles: appimage,deb,rpm
+            target: x86_64-unknown-linux-gnu
+          - platform: windows-x86_64
+            os: windows-latest
+            bundles: nsis
+            target: x86_64-pc-windows-msvc
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux system libraries & libmpv
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libdbus-1-dev \
+            libmpv-dev \
+            rpm
+
+      - name: Stage Linux runtime libmpv & yt-dlp
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          mkdir -p src-tauri/resources
+          curl -fLsS --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" \
+            -o "src-tauri/resources/yt-dlp"
+          chmod +x "src-tauri/resources/yt-dlp"
+          test -s "src-tauri/resources/yt-dlp"
+          MPV_LIB=$(find /usr/lib -name "libmpv.so.*" -type f | head -n 1)
+          if [ -n "$MPV_LIB" ]; then
+            MPV_BASE=$(basename "$MPV_LIB")
+            case "$MPV_BASE" in
+              libmpv.so.2*) cp "$MPV_LIB" src-tauri/resources/libmpv.so.2 ;;
+              *) cp "$MPV_LIB" src-tauri/resources/libmpv.so.1 ;;
+            esac
+          fi
+
+      - name: Stage Windows runtime libmpv-2.dll & yt-dlp.exe
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path src-tauri/resources | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" `
+            -OutFile "src-tauri/resources/yt-dlp.exe"
+          $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; "User-Agent" = "musick-ci" }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest" -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -match "mpv-dev-x86_64-v3-.*\.7z$" } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $release.assets | Where-Object { $_.name -match "mpv-dev-x86_64-.*\.7z$" } | Select-Object -First 1
+          }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-dev.7z
+          7z e mpv-dev.7z libmpv-2.dll -osrc-tauri/resources -y | Out-Null
+          Remove-Item mpv-dev.7z -Force
+          if (-not (Test-Path "src-tauri/resources/libmpv-2.dll")) {
+            throw "Failed to stage libmpv-2.dll"
+          }
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "musick ${{ github.ref_name }}"
+          releaseBody: |
+            Minimalist, cookie-free pure-audio music streaming desktop client for Linux and Windows.
+
+            **Downloads**
+            - **Linux (Universal):** `.AppImage`
+            - **Debian / Ubuntu:** `.deb`
+            - **Fedora / openSUSE / RHEL:** `.rpm`
+            - **Windows (x64):** `x64-setup.exe`
+          releaseDraft: true
+          prerelease: false
+          args: --bundles ${{ matrix.bundles }}

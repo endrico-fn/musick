@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "musick",
+  "version": "0.2.0",
+  "identifier": "dev.musick.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "musick",
+        "width": 1240,
+        "height": 780,
+        "minWidth": 380,
+        "minHeight": 580,
+        "decorations": false,
+        "visible": false,
+        "create": false,
+        "center": true,
+        "backgroundColor": "#050505"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; media-src 'none'; img-src 'self' https://lh3.googleusercontent.com https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Utilitarian neutral-black pure-audio music streaming client",
+    "longDescription": "Modern, strictly cookie-less desktop music streaming application for Linux and Windows featuring pure-audio libmpv playback, instant autosuggest search, synced lyrics, and local SQLite library management.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": [
+      "resources/*"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
+          "/usr/share/applications/musick.desktop": "linux/musick.desktop"
+        }
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3"
+        ],
+        "files": {
+          "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
+          "/usr/share/applications/musick.desktop": "linux/musick.desktop"
+        }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

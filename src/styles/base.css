@@ -1,0 +1,423 @@
+@import "./tokens.css";
+
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+}
+
+@utility duration-normal {
+  transition-duration: var(--duration-normal);
+}
+
+@utility duration-view {
+  transition-duration: var(--duration-view);
+}
+
+@utility ease-utilitarian {
+  transition-timing-function: var(--ease-utilitarian);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: clip;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--color-bg-void);
+    color: var(--color-text-primary);
+    color-scheme: dark;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: -1px;
+  }
+}
+
+@layer components {
+  .kicker-label {
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+}
+
+/* Pure Achromatic Utilitarian Obsidian Surfaces */
+.ambient-canvas {
+  background-color: var(--color-bg-void);
+}
+
+.ambient-hero {
+  background:
+    radial-gradient(
+      ellipse 68% 92% at 18% 0%,
+      rgb(255 255 255 / 0.045),
+      rgb(255 255 255 / 0.012) 52%,
+      transparent 82%
+    ),
+    var(--color-bg-void);
+}
+
+.ambient-backdrop {
+  background:
+    radial-gradient(ellipse 56% 52% at 22% 44%, rgb(255 255 255 / 0.03), transparent 72%),
+    var(--color-bg-void);
+}
+
+/* Crisp obsidian bar & sheet surfaces (zero WebKitGTK backdrop-filter tile flicker) */
+.float-bar-glass {
+  background-color: color-mix(in srgb, var(--color-bg-void) 96%, var(--color-bg-surface));
+}
+
+.float-sheet-glass {
+  background-color: color-mix(in srgb, var(--color-bg-surface) 98%, var(--color-bg-void));
+  box-shadow: -20px 0 48px -12px rgb(0 0 0 / 0.82);
+}
+
+.lyrics-mask {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 6%, black 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 6%,
+    black 86%,
+    transparent 100%
+  );
+}
+
+/* Kinetic Lyrics Typography (Canvas Width-Fitted, Tight Stacked Block) */
+.kinetic-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  white-space: nowrap;
+  font-size: var(--k-size, var(--text-display));
+  line-height: 0.9;
+  letter-spacing: -0.028em;
+  gap: 0.22em;
+  color: var(--color-text-primary);
+}
+
+.kinetic-word {
+  display: inline-block;
+  flex-shrink: 0;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.shelf-perf {
+  contain: layout style;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.dark-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+/* Calm Utilitarian Obsidian Shimmer & Stream Connecting Progress */
+@keyframes skeleton-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes seekbar-scan {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+.skeleton-enter {
+  animation: skeleton-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--color-bg-elevated) 72%, var(--color-bg-surface));
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.02) 34%,
+    rgb(255 255 255 / 0.055) 50%,
+    rgb(255 255 255 / 0.02) 66%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  animation: skeleton-sweep 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.seekbar-indeterminate {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-accent) 72%, transparent) 50%,
+    transparent 100%
+  );
+  animation: seekbar-scan 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes lyric-dot {
+  0%,
+  100% {
+    opacity: 0.38;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-eq-1 {
+  animation: eq-bar 0.78s ease-in-out infinite;
+}
+
+.animate-eq-2 {
+  animation: eq-bar 0.62s ease-in-out 0.16s infinite;
+}
+
+.animate-eq-3 {
+  animation: eq-bar 0.88s ease-in-out 0.3s infinite;
+}
+
+.animate-lyric-dot-1 {
+  animation: lyric-dot 1.3s ease-in-out infinite;
+}
+
+.animate-lyric-dot-2 {
+  animation: lyric-dot 1.3s ease-in-out 0.2s infinite;
+}
+
+.animate-lyric-dot-3 {
+  animation: lyric-dot 1.3s ease-in-out 0.4s infinite;
+}
+
+/* Smooth GPU-composited open/close transitions for Radix Portals */
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ui-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.975);
+  }
+}
+
+@keyframes ui-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--ui-slide-x, 0px), var(--ui-slide-y, 6px), 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ui-popover-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--ui-slide-x, 0px), var(--ui-slide-y, 6px), 0) scale(0.97);
+  }
+}
+
+.ui-overlay[data-state="open"] {
+  animation: ui-fade-in 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ui-overlay[data-state="closed"] {
+  animation: ui-fade-out 130ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ui-dialog[data-state="open"] {
+  animation: ui-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ui-dialog[data-state="closed"] {
+  animation: ui-dialog-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ui-popover {
+  transform-origin: var(
+    --radix-popover-content-transform-origin,
+    var(
+      --radix-dropdown-menu-content-transform-origin,
+      var(
+        --radix-select-content-transform-origin,
+        var(--radix-tooltip-content-transform-origin, center)
+      )
+    )
+  );
+}
+
+.ui-popover[data-side="top"] {
+  --ui-slide-y: 6px;
+}
+
+.ui-popover[data-side="bottom"] {
+  --ui-slide-y: -6px;
+}
+
+.ui-popover[data-side="left"] {
+  --ui-slide-x: 6px;
+  --ui-slide-y: 0px;
+}
+
+.ui-popover[data-side="right"] {
+  --ui-slide-x: -6px;
+  --ui-slide-y: 0px;
+}
+
+.ui-popover[data-state="open"],
+.ui-popover[data-state="delayed-open"],
+.ui-popover[data-state="instant-open"] {
+  animation: ui-popover-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ui-popover[data-state="closed"] {
+  animation: ui-popover-out 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Tooltips keep a shorter directional travel with smooth easing so switching buttons feels fluid. */
+.ui-popover.ui-tooltip[data-side="top"] {
+  --ui-slide-y: 4px;
+}
+
+.ui-popover.ui-tooltip[data-side="bottom"] {
+  --ui-slide-y: -4px;
+}
+
+.ui-popover.ui-tooltip[data-side="left"] {
+  --ui-slide-x: 4px;
+}
+
+.ui-popover.ui-tooltip[data-side="right"] {
+  --ui-slide-x: -4px;
+}
+
+.ui-popover.ui-tooltip[data-state="delayed-open"],
+.ui-popover.ui-tooltip[data-state="instant-open"] {
+  animation-duration: 180ms;
+}
+
+.ui-popover.ui-tooltip[data-state="closed"] {
+  animation-duration: 140ms;
+}
+
+.console-rail-fill {
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms;
+    transition-duration: 1ms;
+  }
+
+  .skeleton-shimmer::after,
+  .seekbar-indeterminate {
+    animation: none;
+  }
+
+  .skeleton-shimmer::after,
+  .seekbar-indeterminate {
+    display: none;
+  }
+}

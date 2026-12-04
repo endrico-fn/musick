@@ -1,0 +1,79 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/musick-core",
+    "crates/musick-audio",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+authors = ["musick contributors"]
+repository = "https://github.com/endrico-fn/musick"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+too_many_lines = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_possible_wrap = "allow"
+
+[workspace.dependencies]
+musick-core = { path = "crates/musick-core" }
+musick-audio = { path = "crates/musick-audio" }
+
+# Async & networking (strictly cookie-less reqwest)
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip", "brotli", "http2"] }
+
+# Serialization & storage
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.0"
+rusqlite = { version = "0.32", features = ["bundled"] }
+directories = "6.0"
+
+# Audio & OS integration
+libloading = "0.9"
+souvlaki = "0.9"
+raw-window-handle = "0.6"
+
+# Tauri v2 desktop shell
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+
+# Utilities & logging
+anyhow = "1.0"
+rand = "0.8"
+urlencoding = "2.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = { version = "0.4", features = ["serde"] }
+tempfile = "3.15"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

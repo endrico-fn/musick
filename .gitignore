@@ -1,0 +1,17 @@
+# Build & dependencies
+/target
+/node_modules
+/dist
+/src-tauri/target
+/src-tauri/gen
+/src-tauri/binaries/*
+!/src-tauri/binaries/.gitkeep
+/src-tauri/resources/*
+!/src-tauri/resources/.gitkeep
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local

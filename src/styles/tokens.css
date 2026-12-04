@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+/*
+ * musick Centralized Design Tokens (Single Source of Truth)
+ * Aesthetic: Pure Achromatic Utilitarian Obsidian (zero blue/zinc cast)
+ * Typography: Strictly 4 Fixed Editorial Scale Levels (not a GUI option)
+ */
+@theme {
+  /* Surface Hierarchy — Pure Achromatic Obsidian Black */
+  --color-bg-void: #050505;
+  --color-bg-surface: #0c0c0c;
+  --color-bg-elevated: #141414;
+  --color-bg-hover: #1b1b1b;
+  --color-bg-active: #232323;
+
+  /* Crisp 1px Neutral Hairline Borders */
+  --color-border-subtle: #1e1e1e;
+  --color-border-strong: #2f2f2f;
+
+  /* Monochrome Text Hierarchy (WCAG AA compliant on #050505 & #0c0c0c) */
+  --color-text-primary: #f5f5f5;
+  --color-text-secondary: #a8a8a8;
+  --color-text-muted: #858585;
+
+  /* Single Utilitarian Accent & Semantic Status */
+  --color-accent: #f5f5f5;
+  --color-accent-fg: #050505;
+  --color-danger: #e05a47;
+  --color-live: #10b981;
+
+  /* Font Stacks — Bundled Variable Fonts (identical across Linux distros & Windows) */
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Strictly 4 Fixed Editorial Font Size Levels */
+  --text-meta: 0.6875rem;
+  --text-meta--line-height: 1rem;
+  --text-meta--letter-spacing: 0.015em;
+
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--letter-spacing: -0.006em;
+
+  --text-section: 1.0625rem;
+  --text-section--line-height: 1.5rem;
+  --text-section--letter-spacing: -0.018em;
+
+  --text-display: clamp(1.5rem, 2.1vw, 2.125rem);
+  --text-display--line-height: 1.16;
+  --text-display--letter-spacing: -0.028em;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Utilitarian Motion Curves & Durations */
+  --ease-utilitarian: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-view: 220ms;
+}
