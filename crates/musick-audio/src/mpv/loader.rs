@@ -64,11 +64,10 @@ fn candidate_paths(resource_dir: Option<&Path>) -> Vec<PathBuf> {
     paths
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "windows")))]
 mod tests {
     use super::*;
 
-    #[cfg(not(target_os = "windows"))]
     #[test]
     fn linux_candidate_paths_include_bundled_resources_subdir() {
         let res = Path::new("/opt/musick/lib/musick");
