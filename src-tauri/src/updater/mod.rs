@@ -1,4 +1,5 @@
 mod fetch;
+mod install;
 pub mod service;
 
 use std::path::Path;
@@ -220,6 +221,35 @@ pub fn resolve_check_outcome(
         Err(_) if matches!(previous_status, UpdateStatus::Checking) => UpdateStatus::Idle,
         Err(_) => previous_status,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingCheckAction {
+    Preserve,
+    Replace,
+    Clear,
+}
+
+pub const fn pending_action_after_check(
+    succeeded: bool,
+    manual: bool,
+    next_status: &UpdateStatus,
+) -> PendingCheckAction {
+    if !succeeded && !manual {
+        return PendingCheckAction::Preserve;
+    }
+    match next_status {
+        UpdateStatus::Available { .. } => PendingCheckAction::Replace,
+        UpdateStatus::UpToDate { .. } | UpdateStatus::Error { .. } | UpdateStatus::Idle => {
+            PendingCheckAction::Clear
+        }
+        _ => PendingCheckAction::Preserve,
+    }
+}
+
+pub fn can_commit_download(status: &UpdateStatus, has_pending: bool, version: &str) -> bool {
+    has_pending
+        && matches!(status, UpdateStatus::Downloading { info, .. } if info.version == version)
 }
 
 #[cfg(test)]

@@ -198,3 +198,67 @@ fn sanitize_release_url_restricts_to_repo_prefix() {
         "https://github.com/endrico-fn/musick/releases/tag/v0.3.0"
     );
 }
+
+#[test]
+fn pending_action_after_check_preserves_pending_on_failed_background_checks() {
+    let info = sample_info("0.3.0");
+    let available = UpdateStatus::Available { info: info.clone() };
+    let error_with_info = UpdateStatus::Error {
+        message: "download failed".to_string(),
+        info: Some(info),
+    };
+    let error_no_info = UpdateStatus::Error {
+        message: "offline".to_string(),
+        info: None,
+    };
+    let up_to_date = UpdateStatus::UpToDate {
+        checked_at: "2027-01-01T01:00:00Z".to_string(),
+    };
+
+    assert_eq!(
+        pending_action_after_check(false, false, &available),
+        PendingCheckAction::Preserve
+    );
+    assert_eq!(
+        pending_action_after_check(false, false, &error_with_info),
+        PendingCheckAction::Preserve
+    );
+    assert_eq!(
+        pending_action_after_check(false, true, &error_no_info),
+        PendingCheckAction::Clear
+    );
+    assert_eq!(
+        pending_action_after_check(true, false, &available),
+        PendingCheckAction::Replace
+    );
+    assert_eq!(
+        pending_action_after_check(true, true, &available),
+        PendingCheckAction::Replace
+    );
+    assert_eq!(
+        pending_action_after_check(true, false, &up_to_date),
+        PendingCheckAction::Clear
+    );
+}
+
+#[test]
+fn can_commit_download_rejects_skipped_or_replaced_downloads() {
+    let info = sample_info("0.3.0");
+    let downloading = UpdateStatus::Downloading {
+        info: info.clone(),
+        downloaded_bytes: 10,
+        total_bytes: Some(100),
+        progress_pct: 10,
+    };
+
+    assert!(can_commit_download(&downloading, true, "0.3.0"));
+    assert!(!can_commit_download(&downloading, false, "0.3.0"));
+    assert!(!can_commit_download(&downloading, true, "0.3.1"));
+    assert!(!can_commit_download(&UpdateStatus::Idle, false, "0.3.0"));
+    assert!(!can_commit_download(&UpdateStatus::Idle, true, "0.3.0"));
+    assert!(!can_commit_download(
+        &UpdateStatus::ReadyToInstall { info },
+        true,
+        "0.3.0"
+    ));
+}
