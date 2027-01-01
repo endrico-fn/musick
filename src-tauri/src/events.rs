@@ -4,6 +4,8 @@ use musick_core::player::QueueSnapshot;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::updater::UpdateSnapshot;
+
 pub const EVENT_PLAYBACK_STATE: &str = "musick://playback-state";
 pub const EVENT_PROGRESS: &str = "musick://progress";
 pub const EVENT_STREAM_INFO: &str = "musick://stream-info";
@@ -12,6 +14,7 @@ pub const EVENT_LYRICS_UPDATED: &str = "musick://lyrics-updated";
 pub const EVENT_TOAST: &str = "musick://toast";
 pub const EVENT_CACHES_CLEARED: &str = "musick://caches-cleared";
 pub const EVENT_DOWNLOADS_UPDATED: &str = "musick://downloads-updated";
+pub const EVENT_UPDATE_STATE: &str = "musick://update-state";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PlaybackStatePayload {
@@ -100,4 +103,8 @@ pub fn emit_caches_cleared(app: &AppHandle) {
 
 pub fn emit_download_progress(app: &AppHandle, payload: &DownloadProgressPayload) {
     let _ = app.emit(EVENT_DOWNLOADS_UPDATED, payload);
+}
+
+pub fn emit_update_state(app: &AppHandle, snapshot: &UpdateSnapshot) {
+    let _ = app.emit(EVENT_UPDATE_STATE, snapshot);
 }

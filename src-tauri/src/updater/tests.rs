@@ -1,0 +1,200 @@
+use std::path::Path;
+
+use super::*;
+
+fn sample_info(version: &str) -> UpdateInfo {
+    UpdateInfo {
+        current_version: "0.2.0".to_string(),
+        version: version.to_string(),
+        pub_date: Some("2027-01-01T00:00:00Z".to_string()),
+        notes: "Bug fixes".to_string(),
+        release_url: format!("{GITHUB_RELEASES_TAG_BASE}/v{version}"),
+    }
+}
+
+#[test]
+fn detect_install_mode_respects_platform_packaging_and_pubkey() {
+    assert_eq!(
+        detect_install_mode(
+            false,
+            true,
+            true,
+            Some(Path::new("/tmp/a.AppImage")),
+            "linux"
+        ),
+        UpdateInstallMode::SelfUpdate
+    );
+    assert_eq!(
+        detect_install_mode(
+            false,
+            true,
+            false,
+            Some(Path::new("/usr/bin/musick")),
+            "linux"
+        ),
+        UpdateInstallMode::PackageManager
+    );
+    assert_eq!(
+        detect_install_mode(
+            false,
+            false,
+            true,
+            Some(Path::new("/tmp/a.AppImage")),
+            "linux"
+        ),
+        UpdateInstallMode::Manual
+    );
+    assert_eq!(
+        detect_install_mode(
+            false,
+            true,
+            false,
+            Some(Path::new("C:\\musick.exe")),
+            "windows"
+        ),
+        UpdateInstallMode::SelfUpdate
+    );
+    assert_eq!(
+        detect_install_mode(
+            true,
+            true,
+            true,
+            Some(Path::new("/tmp/a.AppImage")),
+            "linux"
+        ),
+        UpdateInstallMode::Manual
+    );
+    assert_eq!(
+        detect_install_mode(
+            true,
+            true,
+            false,
+            Some(Path::new("C:\\musick.exe")),
+            "windows"
+        ),
+        UpdateInstallMode::Manual
+    );
+}
+
+#[test]
+fn should_block_check_protects_in_flight_and_ready_states() {
+    let info = sample_info("0.3.0");
+    assert!(should_block_check(&UpdateStatus::Checking));
+    assert!(should_block_check(&UpdateStatus::Downloading {
+        info: info.clone(),
+        downloaded_bytes: 50,
+        total_bytes: Some(100),
+        progress_pct: 50,
+    }));
+    assert!(should_block_check(&UpdateStatus::ReadyToInstall {
+        info: info.clone(),
+    }));
+    assert!(should_block_check(&UpdateStatus::Installing {
+        info: info.clone(),
+    }));
+
+    assert!(!should_block_check(&UpdateStatus::Idle));
+    assert!(!should_block_check(&UpdateStatus::UpToDate {
+        checked_at: "2027-01-01T00:00:00Z".to_string(),
+    }));
+    assert!(!should_block_check(&UpdateStatus::Available { info }));
+    assert!(!should_block_check(&UpdateStatus::Error {
+        message: "offline".to_string(),
+        info: None,
+    }));
+}
+
+#[test]
+fn should_emit_progress_throttles_small_fast_deltas() {
+    assert!(should_emit_progress(0, 2, 10));
+    assert!(should_emit_progress(98, 100, 10));
+    assert!(should_emit_progress(0, 1, 150));
+    assert!(!should_emit_progress(0, 1, 50));
+}
+
+#[test]
+fn resolve_check_outcome_handles_skip_and_errors() {
+    let info = sample_info("0.3.0");
+    let checked_at = "2027-01-01T01:00:00Z";
+
+    assert_eq!(
+        resolve_check_outcome(
+            false,
+            UpdateStatus::Idle,
+            Some("v0.3.0"),
+            checked_at,
+            Ok(Some(info.clone()))
+        ),
+        UpdateStatus::UpToDate {
+            checked_at: checked_at.to_string(),
+        }
+    );
+
+    assert_eq!(
+        resolve_check_outcome(
+            true,
+            UpdateStatus::Idle,
+            Some("0.3.0"),
+            checked_at,
+            Ok(Some(info.clone()))
+        ),
+        UpdateStatus::Available { info }
+    );
+
+    let prev_up_to_date = UpdateStatus::UpToDate {
+        checked_at: "2026-12-31T00:00:00Z".to_string(),
+    };
+    assert_eq!(
+        resolve_check_outcome(
+            false,
+            UpdateStatus::Idle,
+            None,
+            checked_at,
+            Err("network timeout".to_string())
+        ),
+        UpdateStatus::Idle
+    );
+    assert_eq!(
+        resolve_check_outcome(
+            false,
+            prev_up_to_date.clone(),
+            None,
+            checked_at,
+            Err("network timeout".to_string())
+        ),
+        prev_up_to_date
+    );
+
+    assert_eq!(
+        resolve_check_outcome(
+            true,
+            UpdateStatus::Idle,
+            None,
+            checked_at,
+            Err("network timeout".to_string())
+        ),
+        UpdateStatus::Error {
+            message: "network timeout".to_string(),
+            info: None,
+        }
+    );
+}
+
+#[test]
+fn sanitize_release_url_restricts_to_repo_prefix() {
+    assert_eq!(
+        sanitize_release_url(
+            Some("https://github.com/endrico-fn/musick/releases/tag/v0.3.0"),
+            "0.3.0"
+        ),
+        "https://github.com/endrico-fn/musick/releases/tag/v0.3.0"
+    );
+    assert_eq!(
+        sanitize_release_url(Some("https://evil.example/payload"), "0.3.0"),
+        "https://github.com/endrico-fn/musick/releases/tag/v0.3.0"
+    );
+    assert_eq!(
+        sanitize_release_url(None, "0.3.0"),
+        "https://github.com/endrico-fn/musick/releases/tag/v0.3.0"
+    );
+}

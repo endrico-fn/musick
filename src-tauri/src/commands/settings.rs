@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use musick_audio::AudioDevice;
 use musick_core::net::translate::normalize_lang_code;
 use musick_core::storage::AppConfig;
-use musick_core::storage::config::normalize_catalog_region;
+use musick_core::storage::config::{normalize_catalog_region, normalize_skipped_version};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -70,6 +70,8 @@ pub async fn update_settings(
     sanitized.volume = sanitized.volume.clamp(0.0, 1.0);
     sanitized.lyrics_translate_lang = normalize_lang_code(Some(&sanitized.lyrics_translate_lang));
     sanitized.catalog_region = normalize_catalog_region(&sanitized.catalog_region);
+    sanitized.skipped_update_version =
+        normalize_skipped_version(sanitized.skipped_update_version.as_deref());
 
     let (prev_device, prev_native, prev_gapless, prev_prefetch) = {
         let cfg = state.config.read().await;

@@ -29,6 +29,9 @@
         },
         {
           "url": "https://youtu.be/*"
+        },
+        {
+          "url": "https://github.com/endrico-fn/musick/*"
         }
       ]
     },

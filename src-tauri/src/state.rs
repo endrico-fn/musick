@@ -18,6 +18,7 @@ use tracing::warn;
 
 use crate::events::PlaybackStatePayload;
 use crate::media_controls::MediaControlsBridge;
+use crate::updater::UpdaterService;
 
 #[derive(Debug, Clone, Default)]
 pub struct PlaybackRuntime {
@@ -47,6 +48,7 @@ pub struct AppState {
     pub playback_load_lock: Mutex<()>,
     pub download_sem: Arc<Semaphore>,
     pub media_controls: MediaControlsBridge,
+    pub updater: UpdaterService,
     pub suggest_cancel: Mutex<Option<CancellationToken>>,
     pub lyrics_cancel: Mutex<Option<CancellationToken>>,
     pub translate_cancel: Mutex<Option<CancellationToken>>,
@@ -131,6 +133,7 @@ impl AppState {
                 playback_load_lock: Mutex::new(()),
                 download_sem: Arc::new(Semaphore::new(2)),
                 media_controls: MediaControlsBridge::default(),
+                updater: UpdaterService::new(),
                 suggest_cancel: Mutex::new(None),
                 lyrics_cancel: Mutex::new(None),
                 translate_cancel: Mutex::new(None),
