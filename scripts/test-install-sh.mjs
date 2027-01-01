@@ -70,6 +70,8 @@ function makeEnv(baseDir, apiBase, rawBase, extra = {}) {
       desktopFile: path.join(dataHome, "applications", "musick.desktop"),
       iconSvg: path.join(dataHome, "icons", "hicolor", "scalable", "apps", "musick.svg"),
       iconPng: path.join(dataHome, "icons", "hicolor", "256x256", "apps", "musick.png"),
+      icon128: path.join(dataHome, "icons", "hicolor", "128x128", "apps", "musick.png"),
+      iconPixmap: path.join(dataHome, "pixmaps", "musick.png"),
       libraryDb: path.join(dataHome, "musick", "library.sqlite3"),
       downloadedTrack: path.join(dataHome, "musick", "downloads", "track.opus"),
       configFile: path.join(configHome, "musick", "config.toml"),
@@ -128,6 +130,7 @@ function buildMinimalPosixBin(targetDir) {
     "tr",
     "uname",
     "chmod",
+    "cp",
     "mv",
     "rm",
     "rmdir",
@@ -136,6 +139,11 @@ function buildMinimalPosixBin(targetDir) {
     "mktemp",
     "readlink",
     "cat",
+    "touch",
+    "sleep",
+    "date",
+    "stat",
+    "ls",
     "curl",
     "sha256sum",
     "ldconfig",
@@ -172,8 +180,15 @@ describe("install.sh end-to-end", () => {
         res.end("not found");
         return;
       }
+      if (typeof entry === "function") {
+        entry(req, res);
+        return;
+      }
       res.statusCode = entry.status ?? 200;
       res.setHeader("Content-Type", entry.contentType ?? "application/octet-stream");
+      if (entry.body !== undefined) {
+        res.setHeader("Content-Length", String(Buffer.byteLength(entry.body)));
+      }
       res.end(entry.body);
     });
 
@@ -209,6 +224,7 @@ describe("install.sh end-to-end", () => {
     const latestAsset = {
       name: latestAssetName,
       browser_download_url: `${baseUrl}/assets/${latestTag}/${latestAssetName}`,
+      size: latestPayload.length,
       uploader: { login: "github-actions[bot]", url: "https://example.invalid/bot" },
     };
     if (latestDigest !== undefined) {
@@ -222,6 +238,7 @@ describe("install.sh end-to-end", () => {
         {
           name: "SHA256SUMS.txt",
           browser_download_url: `${baseUrl}/assets/${latestTag}/SHA256SUMS.txt`,
+          size: Buffer.byteLength(sums),
           uploader: { login: "github-actions[bot]" },
         },
         latestAsset,
@@ -235,6 +252,7 @@ describe("install.sh end-to-end", () => {
         {
           name: legacyAssetName,
           browser_download_url: `${baseUrl}/assets/v0.2.0/${legacyAssetName}`,
+          size: V020_PAYLOAD.length,
           digest: `sha256:${sha256(V020_PAYLOAD)}`,
           uploader: { login: "github-actions[bot]" },
         },
@@ -248,6 +266,7 @@ describe("install.sh end-to-end", () => {
         {
           name: noChecksumAssetName,
           browser_download_url: `${baseUrl}/assets/v0.1.0/${noChecksumAssetName}`,
+          size: V020_PAYLOAD.length,
         },
       ],
     };
@@ -277,6 +296,10 @@ describe("install.sh end-to-end", () => {
       contentType: "image/png",
       body: ICON_PNG,
     });
+    routes.set(`/endrico-fn/musick/${latestTag}/src-tauri/icons/128x128.png`, {
+      contentType: "image/png",
+      body: ICON_PNG,
+    });
 
     routes.set("/repos/endrico-fn/musick/releases/tags/v0.2.0", {
       contentType: "application/json",
@@ -293,6 +316,10 @@ describe("install.sh end-to-end", () => {
       contentType: "image/png",
       body: ICON_PNG,
     });
+    routes.set("/endrico-fn/musick/v0.2.0/src-tauri/icons/128x128.png", {
+      contentType: "image/png",
+      body: ICON_PNG,
+    });
 
     routes.set("/repos/endrico-fn/musick/releases/tags/v0.1.0", {
       contentType: "application/json",
@@ -306,7 +333,16 @@ describe("install.sh end-to-end", () => {
   test("1. fresh install with SHA256SUMS.txt into path containing spaces", async () => {
     setDefaultRoutes();
     const caseDir = path.join(tempRoot, "case 1 fresh");
-    const { env, paths } = makeEnv(caseDir, baseUrl, baseUrl);
+    const mockBinDir = path.join(caseDir, "mock-bin");
+    const sycocaLog = path.join(caseDir, "kbuildsycoca6.log");
+    fs.mkdirSync(mockBinDir, { recursive: true });
+    const mockSycoca = path.join(mockBinDir, "kbuildsycoca6");
+    fs.writeFileSync(mockSycoca, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${sycocaLog}"\n`, {
+      mode: 0o755,
+    });
+    const { env, paths } = makeEnv(caseDir, baseUrl, baseUrl, {
+      PATH: `${mockBinDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+    });
 
     const res = await runInstaller([], env);
     assert.equal(res.status, 0, `stderr:\n${res.stderr}\nstdout:\n${res.stdout}`);
@@ -333,13 +369,24 @@ describe("install.sh end-to-end", () => {
     const templateLines = fs.readFileSync(DESKTOP_TEMPLATE, "utf8").trim().split("\n");
     const desktopContent = fs.readFileSync(paths.desktopFile, "utf8");
     const expectedExec = `Exec="${escapeDesktopExec(paths.appImage)}" %U`;
-    const expectedLines = templateLines.map((line) =>
-      line.startsWith("Exec=") ? expectedExec : line,
-    );
+    const expectedIcon = `Icon=${paths.iconPng.replaceAll("\\", "\\\\")}`;
+    const expectedLines = templateLines.map((line) => {
+      if (line.startsWith("Exec=")) {
+        return expectedExec;
+      }
+      if (line.startsWith("Icon=")) {
+        return expectedIcon;
+      }
+      return line;
+    });
     assert.equal(desktopContent.trim(), expectedLines.join("\n"));
+    assert.match(desktopContent, /^StartupNotify=true$/m);
 
     assert.deepEqual(fs.readFileSync(paths.iconSvg), ICON_SVG);
     assert.deepEqual(fs.readFileSync(paths.iconPng), ICON_PNG);
+    assert.deepEqual(fs.readFileSync(paths.icon128), ICON_PNG);
+    assert.deepEqual(fs.readFileSync(paths.iconPixmap), ICON_PNG);
+    assert.equal(fs.readFileSync(sycocaLog, "utf8").trim(), "--noincremental");
     assertNoTmpFiles(paths.appDir);
   });
 
@@ -420,6 +467,8 @@ describe("install.sh end-to-end", () => {
     assert.equal(fs.existsSync(paths.desktopFile), false);
     assert.equal(fs.existsSync(paths.iconSvg), false);
     assert.equal(fs.existsSync(paths.iconPng), false);
+    assert.equal(fs.existsSync(paths.icon128), false);
+    assert.equal(fs.existsSync(paths.iconPixmap), false);
 
     assert.equal(fs.readFileSync(paths.libraryDb, "utf8"), "sqlite-data");
     assert.equal(fs.readFileSync(paths.downloadedTrack, "utf8"), "opus-audio");
@@ -455,6 +504,8 @@ describe("install.sh end-to-end", () => {
     assert.equal(fs.existsSync(paths.desktopFile), false);
     assert.equal(fs.existsSync(paths.iconSvg), false);
     assert.equal(fs.existsSync(paths.iconPng), false);
+    assert.equal(fs.existsSync(paths.icon128), false);
+    assert.equal(fs.existsSync(paths.iconPixmap), false);
   });
 
   test("7. POSIX syntax check passes with sh -n and dash -n", () => {
@@ -542,5 +593,146 @@ describe("install.sh end-to-end", () => {
     assert.equal(fs.existsSync(paths.desktopFile), true);
     assert.equal(fs.existsSync(paths.iconSvg), true);
     assert.equal(fs.existsSync(paths.iconPng), true);
+    assert.equal(fs.existsSync(paths.icon128), true);
+    assert.equal(fs.existsSync(paths.iconPixmap), true);
+  });
+
+  test("12. desktop Icon falls back from 256x256 PNG to SVG and then theme name", async () => {
+    // Subcase A: 256x256 PNG returns 404 -> falls back to SVG path.
+    setDefaultRoutes();
+    routes.delete("/endrico-fn/musick/v0.3.0/src-tauri/icons/128x128@2x.png");
+    const caseA = path.join(tempRoot, "case 12 fallback svg");
+    const envA = makeEnv(caseA, baseUrl, baseUrl);
+    const resA = await runInstaller([], envA.env);
+    assert.equal(resA.status, 0, `stderr:\n${resA.stderr}\nstdout:\n${resA.stdout}`);
+    const desktopA = fs.readFileSync(envA.paths.desktopFile, "utf8");
+    assert.ok(
+      desktopA.includes(`Icon=${envA.paths.iconSvg.replaceAll("\\", "\\\\")}\n`),
+      `Expected SVG fallback icon path in:\n${desktopA}`,
+    );
+
+    // Subcase B: both 256x256 PNG and SVG return 404 -> falls back to theme name "musick".
+    setDefaultRoutes();
+    routes.delete("/endrico-fn/musick/v0.3.0/src-tauri/icons/128x128@2x.png");
+    routes.delete("/endrico-fn/musick/v0.3.0/src-tauri/icons/icon.svg");
+    const caseB = path.join(tempRoot, "case 12 fallback name");
+    const envB = makeEnv(caseB, baseUrl, baseUrl);
+    const resB = await runInstaller([], envB.env);
+    assert.equal(resB.status, 0, `stderr:\n${resB.stderr}\nstdout:\n${resB.stdout}`);
+    const desktopB = fs.readFileSync(envB.paths.desktopFile, "utf8");
+    assert.match(desktopB, /^Icon=musick$/m);
+  });
+
+  test("13. retries transient HTTP 502 AppImage download and verifies checksum", async () => {
+    setDefaultRoutes();
+    let attempts = 0;
+    routes.set("/assets/v0.3.0/musick_0.3.0_amd64.AppImage", (_req, res) => {
+      attempts += 1;
+      if (attempts === 1) {
+        res.statusCode = 502;
+        res.setHeader("Content-Type", "text/plain");
+        res.end("bad gateway");
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", String(V030_PAYLOAD.length));
+      res.end(V030_PAYLOAD);
+    });
+
+    const caseDir = path.join(tempRoot, "case 13 retry");
+    const { env, paths } = makeEnv(caseDir, baseUrl, baseUrl);
+    const res = await runInstaller([], env);
+    assert.equal(res.status, 0, `stderr:\n${res.stderr}\nstdout:\n${res.stdout}`);
+    assert.equal(attempts, 2, `Expected exactly 2 download attempts, got ${attempts}`);
+    assert.deepEqual(fs.readFileSync(paths.appImage), V030_PAYLOAD);
+    assertNoTmpFiles(paths.appDir);
+  });
+
+  test("14. interactive PTY renders header, numbered steps, and progress bar", async () => {
+    const bigPayload = Buffer.alloc(262_144, 0x41);
+    setDefaultRoutes({ latestPayload: bigPayload });
+    const caseDir = path.join(tempRoot, "case 14 pty");
+    const { env, paths } = makeEnv(caseDir, baseUrl, baseUrl);
+    delete env.NO_COLOR;
+    env.TERM = "xterm-256color";
+    env.LC_ALL = "C.UTF-8";
+    env.LANG = "C.UTF-8";
+
+    const pyScript = [
+      "import os, pty, select, sys, time",
+      "master, slave = pty.openpty()",
+      "pid = os.fork()",
+      "if pid == 0:",
+      "    os.setsid()",
+      "    os.dup2(slave, 0); os.dup2(slave, 1); os.dup2(slave, 2)",
+      "    os.close(master); os.close(slave)",
+      "    os.execv('/bin/sh', ['sh', sys.argv[1]])",
+      "os.close(slave)",
+      "buf = bytearray()",
+      "deadline = time.time() + 15.0",
+      "while time.time() < deadline:",
+      "    r, _, _ = select.select([master], [], [], 0.1)",
+      "    if r:",
+      "        try:",
+      "            chunk = os.read(master, 4096)",
+      "        except OSError:",
+      "            break",
+      "        if not chunk:",
+      "            break",
+      "        buf.extend(chunk)",
+      "    else:",
+      "        wpid, status = os.waitpid(pid, os.WNOHANG)",
+      "        if wpid == pid:",
+      "            os.close(master)",
+      "            sys.stdout.buffer.write(buf)",
+      "            sys.exit(os.waitstatus_to_exitcode(status))",
+      "os.close(master)",
+      "_, status = os.waitpid(pid, 0)",
+      "sys.stdout.buffer.write(buf)",
+      "sys.exit(os.waitstatus_to_exitcode(status))",
+    ].join("\n");
+
+    const res = await new Promise((resolve, reject) => {
+      const child = spawn("python3", ["-c", pyScript, INSTALL_SH], { env });
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("PTY test timed out after 20s"));
+      }, 20_000);
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on("close", (status) => {
+        clearTimeout(timer);
+        resolve({ status, stdout, stderr });
+      });
+    });
+    assert.equal(res.status, 0, `PTY run failed:\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+    const ansiRegex = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g");
+    const clean = res.stdout.replace(ansiRegex, "");
+    assert.match(clean, /musick.*Linux Installer/i);
+    for (const stepNum of ["1/5", "2/5", "3/5", "4/5", "5/5"]) {
+      assert.ok(
+        clean.includes(`[${stepNum}]`),
+        `Expected step [${stepNum}] in PTY output:\n${clean}`,
+      );
+    }
+    assert.ok(
+      clean.includes("100%") && (clean.includes("\u2588") || clean.includes("#")),
+      `Expected progress bar with 100% in PTY output:\n${clean}`,
+    );
+    assert.deepEqual(fs.readFileSync(paths.appImage), bigPayload);
+    assertNoTmpFiles(paths.appDir);
   });
 });

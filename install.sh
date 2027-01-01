@@ -11,6 +11,7 @@ TARGET_VERSION="${MUSICK_VERSION:-}"
 
 TMP_DIR=""
 TMP_APPIMAGE=""
+DL_PID=""
 
 strip_trailing_slash() {
   val="$1"
@@ -35,10 +36,31 @@ DESKTOP_DIR="$DATA_HOME/applications"
 DESKTOP_FILE="$DESKTOP_DIR/musick.desktop"
 ICON_SVG_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 ICON_PNG_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
+ICON_128_DIR="$DATA_HOME/icons/hicolor/128x128/apps"
+ICON_PIXMAP_DIR="$DATA_HOME/pixmaps"
 ICON_SVG_PATH="$ICON_SVG_DIR/musick.svg"
 ICON_PNG_PATH="$ICON_PNG_DIR/musick.png"
+ICON_128_PATH="$ICON_128_DIR/musick.png"
+ICON_PIXMAP_PATH="$ICON_PIXMAP_DIR/musick.png"
 
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+IS_TTY=0
+if [ -t 1 ] && [ "${TERM:-}" != "dumb" ]; then
+  IS_TTY=1
+fi
+
+USE_COLOR=0
+if [ "$IS_TTY" -eq 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  USE_COLOR=1
+fi
+
+USE_UTF8=0
+if [ "$IS_TTY" -eq 1 ]; then
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *UTF-8*|*utf-8*|*UTF8*|*utf8*) USE_UTF8=1 ;;
+  esac
+fi
+
+if [ "$USE_COLOR" -eq 1 ]; then
   C_RESET="$(printf '\033[0m')"
   C_BOLD="$(printf '\033[1m')"
   C_DIM="$(printf '\033[2m')"
@@ -54,29 +76,62 @@ else
   C_RED=""
 fi
 
+if [ "$USE_UTF8" -eq 1 ]; then
+  SYM_OK="✓"
+  SYM_WARN="▲"
+  SYM_ERR="✗"
+  SYM_DOT="·"
+  BAR_FULL="█"
+  BAR_EMPTY="░"
+  RULE_LINE="────────────────────────────────────────────"
+else
+  SYM_OK="[ok]"
+  SYM_WARN="[warn]"
+  SYM_ERR="[error]"
+  SYM_DOT="-"
+  BAR_FULL="#"
+  BAR_EMPTY="."
+  RULE_LINE="--------------------------------------------"
+fi
+
+print_header() {
+  title="$1"
+  printf '\n%smusick%s %s%s %s%s\n' "$C_BOLD" "$C_RESET" "$C_DIM" "$SYM_DOT" "$title" "$C_RESET"
+  printf '%s%s%s\n\n' "$C_DIM" "$RULE_LINE" "$C_RESET"
+}
+
+step() {
+  printf '%s[%s]%s %s\n' "$C_DIM" "$1" "$C_RESET" "$2"
+}
+
 info() {
   printf '%s==>%s %s\n' "$C_BOLD" "$C_RESET" "$1"
 }
 
 ok() {
-  printf '%s[ok]%s %s\n' "$C_GREEN" "$C_RESET" "$1"
+  printf '%s%s%s %s\n' "$C_GREEN" "$SYM_OK" "$C_RESET" "$1"
 }
 
 warn() {
-  printf '%s[warn]%s %s\n' "$C_YELLOW" "$C_RESET" "$1" >&2
+  printf '%s%s%s %s\n' "$C_YELLOW" "$SYM_WARN" "$C_RESET" "$1" >&2
 }
 
 die() {
-  printf '%s[error]%s %s\n' "$C_RED" "$C_RESET" "$1" >&2
+  printf '%s%s%s %s\n' "$C_RED" "$SYM_ERR" "$C_RESET" "$1" >&2
   exit 1
 }
 
 cleanup() {
+  if [ -n "${DL_PID:-}" ]; then
+    kill "$DL_PID" 2>/dev/null || true
+    wait "$DL_PID" 2>/dev/null || true
+    DL_PID=""
+  fi
   if [ -n "${TMP_APPIMAGE:-}" ] && [ -e "$TMP_APPIMAGE" ]; then
-    rm -f "$TMP_APPIMAGE"
+    rm -f "$TMP_APPIMAGE" || true
   fi
   if [ -n "${TMP_DIR:-}" ] && [ -d "$TMP_DIR" ]; then
-    rm -rf "$TMP_DIR"
+    rm -rf "$TMP_DIR" || true
   fi
 }
 
@@ -194,27 +249,280 @@ fetch_to_file() {
   url="$1"
   dest="$2"
   accept="${3:-}"
+  attempt=1
 
-  if [ "$DOWNLOADER" = "curl" ]; then
-    if [ -n "$accept" ]; then
-      curl -fsSL -H "User-Agent: $USER_AGENT" -H "Accept: $accept" -o "$dest" "$url"
+  while [ "$attempt" -le 3 ]; do
+    if [ "$DOWNLOADER" = "curl" ]; then
+      if [ "$attempt" -gt 1 ]; then
+        if [ -n "$accept" ]; then
+          curl -fsSL --http1.1 -H "User-Agent: $USER_AGENT" -H "Accept: $accept" -o "$dest" "$url" && return 0
+        else
+          curl -fsSL --http1.1 -H "User-Agent: $USER_AGENT" -o "$dest" "$url" && return 0
+        fi
+      else
+        if [ -n "$accept" ]; then
+          curl -fsSL -H "User-Agent: $USER_AGENT" -H "Accept: $accept" -o "$dest" "$url" && return 0
+        else
+          curl -fsSL -H "User-Agent: $USER_AGENT" -o "$dest" "$url" && return 0
+        fi
+      fi
     else
-      curl -fsSL -H "User-Agent: $USER_AGENT" -o "$dest" "$url"
+      if [ -n "$accept" ]; then
+        wget -q --header="User-Agent: $USER_AGENT" --header="Accept: $accept" -O "$dest" "$url" && return 0
+      else
+        wget -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url" && return 0
+      fi
     fi
-  else
-    if [ -n "$accept" ]; then
-      wget -q --header="User-Agent: $USER_AGENT" --header="Accept: $accept" -O "$dest" "$url"
-    else
-      wget -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url"
+
+    if [ "$attempt" -lt 3 ]; then
+      sleep "$attempt" 2>/dev/null || true
     fi
+    attempt=$((attempt + 1))
+  done
+  return 1
+}
+
+file_size_bytes() {
+  target="$1"
+  if [ ! -e "$target" ]; then
+    printf '0'
+    return 0
   fi
+  if sz="$(stat -c %s "$target" 2>/dev/null)"; then
+    case "$sz" in
+      ''|*[!0-9]*) printf '0' ;;
+      *) printf '%s' "$sz" ;;
+    esac
+  else
+    ls -ln "$target" 2>/dev/null | awk '{print ($5 ~ /^[0-9]+$/) ? $5 : 0}'
+  fi
+}
+
+probe_sleep_step() {
+  if sleep 0.2 >/dev/null 2>&1; then
+    printf '0.2'
+  else
+    printf '1'
+  fi
+}
+
+format_size() {
+  bytes="$1"
+  if [ "$bytes" -ge 1048576 ]; then
+    whole=$((bytes / 1048576))
+    frac=$(((bytes % 1048576) * 10 / 1048576))
+    printf '%d.%d MB' "$whole" "$frac"
+  elif [ "$bytes" -ge 1024 ]; then
+    whole=$((bytes / 1024))
+    frac=$(((bytes % 1024) * 10 / 1024))
+    printf '%d.%d KB' "$whole" "$frac"
+  else
+    printf '%d B' "$bytes"
+  fi
+}
+
+format_rate() {
+  rate_bps="$1"
+  if [ "$rate_bps" -ge 1048576 ]; then
+    whole=$((rate_bps / 1048576))
+    frac=$(((rate_bps % 1048576) * 10 / 1048576))
+    printf '%d.%d MB/s' "$whole" "$frac"
+  elif [ "$rate_bps" -ge 1024 ]; then
+    whole=$((rate_bps / 1024))
+    printf '%d KB/s' "$whole"
+  elif [ "$rate_bps" -gt 0 ]; then
+    printf '%d B/s' "$rate_bps"
+  else
+    printf -- '-- MB/s'
+  fi
+}
+
+repeat_str() {
+  ch="$1"
+  count="$2"
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    printf '%s' "$ch"
+    i=$((i + 1))
+  done
+}
+
+render_progress_bar() {
+  cur="$1"
+  total="$2"
+  start_ts="$3"
+  now_ts="$4"
+  bar_width=28
+
+  if [ "$total" -le 0 ]; then
+    return 0
+  fi
+  if [ "$cur" -gt "$total" ]; then
+    cur="$total"
+  fi
+  if [ "$total" -gt 10000000 ]; then
+    pct=$((cur / (total / 100)))
+  else
+    pct=$((cur * 100 / total))
+  fi
+  if [ "$pct" -gt 100 ]; then
+    pct=100
+  fi
+  if [ "$pct" -lt 0 ]; then
+    pct=0
+  fi
+
+  filled=$((pct * bar_width / 100))
+  empty=$((bar_width - filled))
+  elapsed=$((now_ts - start_ts))
+  if [ "$elapsed" -gt 0 ] && [ "$cur" -gt 0 ]; then
+    rate_str="$(format_rate $((cur / elapsed)))"
+  else
+    rate_str="-- MB/s"
+  fi
+
+  cur_str="$(format_size "$cur")"
+  tot_str="$(format_size "$total")"
+
+  printf '\r  '
+  printf '%s' "$C_GREEN"
+  repeat_str "$BAR_FULL" "$filled"
+  printf '%s' "$C_DIM"
+  repeat_str "$BAR_EMPTY" "$empty"
+  printf '%s %3d%%  %s / %s  %s   ' "$C_RESET" "$pct" "$cur_str" "$tot_str" "$rate_str"
+}
+
+download_appimage_with_progress() {
+  url="$1"
+  dest="$2"
+  expected_bytes="$3"
+  dl_err="$TMP_DIR/dl.err"
+  sleep_step="$(probe_sleep_step)"
+  attempt=1
+
+  while [ "$attempt" -le 3 ]; do
+    : >"$dl_err"
+    use_http11=0
+    use_resume=0
+    if [ "$attempt" -gt 1 ]; then
+      use_http11=1
+      if [ -s "$dest" ]; then
+        use_resume=1
+      fi
+    fi
+
+    dl_rc=0
+    if [ "$IS_TTY" -eq 1 ] && [ "$expected_bytes" -gt 0 ]; then
+      start_ts="$(date +%s 2>/dev/null || printf '0')"
+      if [ "$DOWNLOADER" = "curl" ]; then
+        if [ "$use_http11" -eq 1 ] && [ "$use_resume" -eq 1 ]; then
+          curl -fsSL --http1.1 -C - -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" &
+        elif [ "$use_http11" -eq 1 ]; then
+          curl -fsSL --http1.1 -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" &
+        else
+          curl -fsSL -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" &
+        fi
+      else
+        if [ "$use_resume" -eq 1 ]; then
+          wget -q -c --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" &
+        else
+          wget -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" &
+        fi
+      fi
+      DL_PID=$!
+
+      while kill -0 "$DL_PID" 2>/dev/null; do
+        cur_bytes="$(file_size_bytes "$dest")"
+        now_ts="$(date +%s 2>/dev/null || printf '0')"
+        render_progress_bar "$cur_bytes" "$expected_bytes" "$start_ts" "$now_ts"
+        sleep "$sleep_step" 2>/dev/null || sleep 1
+      done
+
+      if wait "$DL_PID"; then
+        dl_rc=0
+      else
+        dl_rc=$?
+      fi
+      DL_PID=""
+
+      if [ "$dl_rc" -eq 0 ]; then
+        final_bytes="$(file_size_bytes "$dest")"
+        now_ts="$(date +%s 2>/dev/null || printf '0')"
+        if [ "$final_bytes" -lt "$expected_bytes" ]; then
+          final_bytes="$expected_bytes"
+        fi
+        render_progress_bar "$final_bytes" "$expected_bytes" "$start_ts" "$now_ts"
+        printf '\n'
+        return 0
+      fi
+      printf '\n'
+    elif [ "$IS_TTY" -eq 1 ]; then
+      if [ "$DOWNLOADER" = "curl" ]; then
+        if [ "$use_http11" -eq 1 ] && [ "$use_resume" -eq 1 ]; then
+          curl -fSL --progress-bar --http1.1 -C - -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        elif [ "$use_http11" -eq 1 ]; then
+          curl -fSL --progress-bar --http1.1 -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        else
+          curl -fSL --progress-bar -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        fi
+      else
+        if [ "$use_resume" -eq 1 ]; then
+          wget -c --show-progress -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        else
+          wget --show-progress -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        fi
+      fi
+      if [ "$dl_rc" -eq 0 ]; then
+        return 0
+      fi
+    else
+      if [ "$DOWNLOADER" = "curl" ]; then
+        if [ "$use_http11" -eq 1 ] && [ "$use_resume" -eq 1 ]; then
+          curl -fsSL --http1.1 -C - -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        elif [ "$use_http11" -eq 1 ]; then
+          curl -fsSL --http1.1 -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        else
+          curl -fsSL -H "User-Agent: $USER_AGENT" -o "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        fi
+      else
+        if [ "$use_resume" -eq 1 ]; then
+          wget -q -c --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        else
+          wget -q --header="User-Agent: $USER_AGENT" -O "$dest" "$url" 2>"$dl_err" || dl_rc=$?
+        fi
+      fi
+      if [ "$dl_rc" -eq 0 ]; then
+        return 0
+      fi
+    fi
+
+    if [ "$DOWNLOADER" = "curl" ] && [ "$dl_rc" -eq 33 ]; then
+      rm -f "$dest" || true
+    fi
+
+    if [ "$attempt" -lt 3 ]; then
+      if [ -s "$dest" ]; then
+        warn "Download interrupted (exit $dl_rc). Retrying download over HTTP/1.1 (resuming)..."
+      else
+        warn "Download failed (exit $dl_rc). Retrying download over HTTP/1.1..."
+      fi
+      sleep 2
+    else
+      if [ -s "$dl_err" ]; then
+        cat "$dl_err" >&2
+      fi
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  return 1
 }
 
 compute_sha256() {
   if [ "$HASHER" = "sha256sum" ]; then
-    sha256sum "$1" | awk '{print tolower($1)}'
+    sha256sum -- "$1" | awk '{print tolower($1)}'
   else
-    shasum -a 256 "$1" | awk '{print tolower($1)}'
+    shasum -a 256 -- "$1" | awk '{print tolower($1)}'
   fi
 }
 
@@ -247,8 +555,15 @@ parse_release_json() {
         ) as $a
         | ($a.name // ""), ($a.browser_download_url // ""), ($a.digest // "")
       ),
-      (([.assets[]? | select(.name == "SHA256SUMS.txt")][0].browser_download_url) // "")
-    ' "$json_file"
+      (([.assets[]? | select(.name == "SHA256SUMS.txt")][0].browser_download_url) // ""),
+      (
+        (
+          [.assets[]? | select((.name // "") | endswith(".AppImage"))]
+          | (map(select((.name | test("x86_64|amd64"; "i")))) + .)
+          | .[0].size
+        ) // 0
+      )
+    ' "$json_file" | tr -d '\r'
     return $?
   fi
 
@@ -277,6 +592,9 @@ sums = next(
     (a for a in assets if isinstance(a, dict) and a.get("name") == "SHA256SUMS.txt"),
     {},
 )
+size_val = asset.get("size")
+if not isinstance(size_val, int) or isinstance(size_val, bool) or size_val < 0:
+    size_val = 0
 
 for value in (
     tag,
@@ -284,6 +602,7 @@ for value in (
     asset.get("browser_download_url") or "",
     asset.get("digest") or "",
     sums.get("browser_download_url") or "",
+    size_val,
 ):
     print(str(value).replace("\r", "").replace("\n", ""))
 PYEOF
@@ -319,6 +638,20 @@ PYEOF
       return val
     }
 
+    function read_number(   num, c) {
+      num = ""
+      while (pos <= total) {
+        c = substr(buf, pos, 1)
+        if (c ~ /^[0-9]$/) {
+          num = num c
+          pos++
+        } else {
+          break
+        }
+      }
+      return num
+    }
+
     {
       buf = buf $0 "\n"
     }
@@ -346,6 +679,7 @@ PYEOF
             a_name[asset_count] = ""
             a_url[asset_count] = ""
             a_digest[asset_count] = ""
+            a_size[asset_count] = "0"
             in_asset_obj = 1
           }
           pos++
@@ -397,6 +731,11 @@ PYEOF
               }
             }
           }
+        } else if (ch ~ /^[0-9]$/) {
+          num = read_number()
+          if (in_asset_obj && d == 3 && container[3] == "obj" && expect_key[3] == 0 && key[3] == "size") {
+            a_size[asset_count] = num
+          }
         } else {
           pos++
         }
@@ -426,6 +765,7 @@ PYEOF
       print (chosen > 0 ? a_url[chosen] : "")
       print (chosen > 0 ? a_digest[chosen] : "")
       print sums_url
+      print (chosen > 0 ? a_size[chosen] : "0")
     }
   ' "$json_file"
 }
@@ -459,12 +799,27 @@ escape_desktop_exec() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/`/\\`/g; s/\$/\\$/g; s/%/%%/g'
 }
 
+escape_desktop_icon() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g'
+}
+
 refresh_desktop_caches() {
   if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$DESKTOP_DIR" ]; then
     update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
   fi
+  if [ -d "$DATA_HOME/icons/hicolor" ]; then
+    touch "$DATA_HOME/icons/hicolor" 2>/dev/null || true
+  fi
   if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d "$DATA_HOME/icons/hicolor" ]; then
     gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+  if command -v kbuildsycoca6 >/dev/null 2>&1; then
+    kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  elif command -v kbuildsycoca5 >/dev/null 2>&1; then
+    kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
+  fi
+  if command -v xdg-desktop-menu >/dev/null 2>&1; then
+    xdg-desktop-menu forceupdate >/dev/null 2>&1 || true
   fi
 }
 
@@ -488,9 +843,21 @@ has_fuse2() {
   return 1
 }
 
+resolve_desktop_icon() {
+  if [ -s "$ICON_PNG_PATH" ]; then
+    printf '%s' "$ICON_PNG_PATH"
+  elif [ -s "$ICON_SVG_PATH" ]; then
+    printf '%s' "$ICON_SVG_PATH"
+  else
+    printf 'musick'
+  fi
+}
+
 write_desktop_entry() {
   mkdir -p "$DESKTOP_DIR"
   escaped_exec="$(escape_desktop_exec "$APPIMAGE_PATH")"
+  desktop_icon_raw="$(resolve_desktop_icon)"
+  escaped_icon="$(escape_desktop_icon "$desktop_icon_raw")"
   desktop_tmp="$TMP_DIR/musick.desktop"
   cat >"$desktop_tmp" <<EOF
 [Desktop Entry]
@@ -498,11 +865,12 @@ Name=musick
 GenericName=Music Streaming Client
 Comment=Utilitarian neutral-black pure-audio music streaming client
 Exec="${escaped_exec}" %U
-Icon=musick
+Icon=${escaped_icon}
 Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Music;Player;
 StartupWMClass=musick
+StartupNotify=true
 Keywords=music;streaming;audio;player;lossless;
 EOF
   chmod 0644 "$desktop_tmp"
@@ -513,8 +881,10 @@ fetch_icons() {
   tag="$1"
   svg_url="${RAW_BASE}/${REPO}/${tag}/src-tauri/icons/icon.svg"
   png_url="${RAW_BASE}/${REPO}/${tag}/src-tauri/icons/128x128@2x.png"
+  png_128_url="${RAW_BASE}/${REPO}/${tag}/src-tauri/icons/128x128.png"
   svg_tmp="$TMP_DIR/musick.svg"
   png_tmp="$TMP_DIR/musick.png"
+  png_128_tmp="$TMP_DIR/musick-128.png"
 
   if fetch_to_file "$svg_url" "$svg_tmp" && [ -s "$svg_tmp" ]; then
     mkdir -p "$ICON_SVG_DIR"
@@ -525,11 +895,21 @@ fetch_icons() {
   fi
 
   if fetch_to_file "$png_url" "$png_tmp" && [ -s "$png_tmp" ]; then
-    mkdir -p "$ICON_PNG_DIR"
+    mkdir -p "$ICON_PNG_DIR" "$ICON_PIXMAP_DIR"
     chmod 0644 "$png_tmp"
+    cp "$png_tmp" "$ICON_PIXMAP_PATH"
+    chmod 0644 "$ICON_PIXMAP_PATH"
     mv -f "$png_tmp" "$ICON_PNG_PATH"
   else
-    warn "Could not download PNG icon ($png_url); continuing without it."
+    warn "Could not download 256x256 PNG icon ($png_url); continuing without it."
+  fi
+
+  if fetch_to_file "$png_128_url" "$png_128_tmp" && [ -s "$png_128_tmp" ]; then
+    mkdir -p "$ICON_128_DIR"
+    chmod 0644 "$png_128_tmp"
+    mv -f "$png_128_tmp" "$ICON_128_PATH"
+  else
+    warn "Could not download 128x128 PNG icon ($png_128_url); continuing without it."
   fi
 }
 
@@ -538,15 +918,17 @@ do_install() {
   detect_downloader
   detect_hasher
 
+  print_header "Linux Installer (x86_64)"
+
   if [ -n "$TARGET_VERSION" ]; then
     case "$TARGET_VERSION" in
       [0-9]*) TARGET_VERSION="v$TARGET_VERSION" ;;
     esac
     release_api_url="${API_BASE}/repos/${REPO}/releases/tags/${TARGET_VERSION}"
-    info "Resolving musick release ${TARGET_VERSION}..."
+    step "1/5" "Resolving musick release ${TARGET_VERSION}..."
   else
     release_api_url="${API_BASE}/repos/${REPO}/releases/latest"
-    info "Resolving latest musick release..."
+    step "1/5" "Resolving latest musick release..."
   fi
 
   TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/musick-install.XXXXXX")"
@@ -566,6 +948,10 @@ do_install() {
   asset_url="$(sed -n '3p' "$meta_file")"
   asset_digest="$(sed -n '4p' "$meta_file")"
   sums_url="$(sed -n '5p' "$meta_file")"
+  asset_size="$(sed -n '6p' "$meta_file")"
+  case "$asset_size" in
+    ''|*[!0-9]*) asset_size=0 ;;
+  esac
 
   if [ -z "$tag_name" ]; then
     die "Release metadata is missing tag_name."
@@ -583,6 +969,13 @@ do_install() {
   if ! is_http_url "$asset_url"; then
     die "Refusing non-HTTP asset URL: $asset_url"
   fi
+
+  if [ "$asset_size" -gt 0 ]; then
+    size_label=" ($(format_size "$asset_size"))"
+  else
+    size_label=""
+  fi
+  ok "Found ${tag_name} ${SYM_DOT} ${asset_name}${size_label}"
 
   expected_sha=""
   checksum_source=""
@@ -624,12 +1017,12 @@ do_install() {
   TMP_APPIMAGE="$APP_DIR/.musick.AppImage.tmp.$$"
 
   if [ "$MODE" = "update" ]; then
-    info "Downloading ${asset_name} (${tag_name}) for atomic update..."
+    step "2/5" "Downloading ${asset_name} for atomic update..."
   else
-    info "Downloading ${asset_name} (${tag_name})..."
+    step "2/5" "Downloading ${asset_name}..."
   fi
 
-  if ! fetch_to_file "$asset_url" "$TMP_APPIMAGE"; then
+  if ! download_appimage_with_progress "$asset_url" "$TMP_APPIMAGE" "$asset_size"; then
     die "Failed to download ${asset_name} from ${asset_url}"
   fi
 
@@ -637,12 +1030,14 @@ do_install() {
     die "Downloaded AppImage is empty."
   fi
 
+  step "3/5" "Verifying SHA-256 integrity..."
   actual_sha="$(compute_sha256 "$TMP_APPIMAGE")"
   if [ "$actual_sha" != "$expected_sha" ]; then
     die "SHA-256 checksum mismatch for ${asset_name} (expected ${expected_sha}, got ${actual_sha}). Existing installation was not modified."
   fi
-  ok "Verified SHA-256 checksum (${checksum_source})."
+  ok "Verified SHA-256 checksum (${checksum_source})"
 
+  step "4/5" "Installing binary & desktop integration..."
   chmod 0755 "$TMP_APPIMAGE"
   mv -f "$TMP_APPIMAGE" "$APPIMAGE_PATH"
   TMP_APPIMAGE=""
@@ -652,17 +1047,25 @@ do_install() {
 
   fetch_icons "$tag_name"
   write_desktop_entry
+  desktop_icon_used="$(resolve_desktop_icon)"
+
+  step "5/5" "Refreshing desktop caches..."
   refresh_desktop_caches
 
+  printf '\n'
   if [ "$MODE" = "update" ]; then
-    ok "Updated musick to ${tag_name}."
+    ok "Updated musick to ${tag_name}"
   else
-    ok "Installed musick ${tag_name}."
+    ok "Installed musick ${tag_name}"
   fi
 
-  printf '  %sAppImage:%s %s\n' "$C_DIM" "$C_RESET" "$APPIMAGE_PATH"
-  printf '  %sCommand:%s  %s\n' "$C_DIM" "$C_RESET" "$BIN_LINK"
-  printf '  %sLauncher:%s %s\n' "$C_DIM" "$C_RESET" "$DESKTOP_FILE"
+  printf '\n'
+  printf '  %sVersion:%s   %s\n' "$C_DIM" "$C_RESET" "$tag_name"
+  printf '  %sAppImage:%s  %s\n' "$C_DIM" "$C_RESET" "$APPIMAGE_PATH"
+  printf '  %sCommand:%s   %s\n' "$C_DIM" "$C_RESET" "$BIN_LINK"
+  printf '  %sLauncher:%s  %s\n' "$C_DIM" "$C_RESET" "$DESKTOP_FILE"
+  printf '  %sIcon:%s      %s\n' "$C_DIM" "$C_RESET" "$desktop_icon_used"
+  printf '\n'
 
   if ! has_fuse2; then
     warn "FUSE2 (libfuse.so.2) was not detected. AppImages require FUSE2 on most distros:"
@@ -677,7 +1080,7 @@ do_install() {
     *":${BIN_DIR}:"*)
       ;;
     *)
-      printf '\n%sTip:%s %s is not in your PATH. The application menu launcher works immediately.\n' "$C_BOLD" "$C_RESET" "$BIN_DIR"
+      printf '%sTip:%s %s is not in your PATH. The application menu launcher works immediately.\n' "$C_BOLD" "$C_RESET" "$BIN_DIR"
       printf 'To run "musick" from a terminal, add this to your shell profile:\n'
       printf '  export PATH="%s:$PATH"\n' "$BIN_DIR"
       ;;
@@ -721,6 +1124,8 @@ do_uninstall() {
     done
   fi
 
+  print_header "Linux Uninstaller"
+
   if [ "$PURGE" -eq 1 ] && [ "$ASSUME_YES" -ne 1 ]; then
     if [ ! -t 0 ]; then
       die "Refusing to purge without confirmation on a non-interactive shell. Re-run with --yes."
@@ -750,12 +1155,11 @@ do_uninstall() {
   remove_managed_symlink
   remove_managed_desktop_file
 
-  if [ -f "$ICON_SVG_PATH" ] || [ -L "$ICON_SVG_PATH" ]; then
-    rm -f "$ICON_SVG_PATH"
-  fi
-  if [ -f "$ICON_PNG_PATH" ] || [ -L "$ICON_PNG_PATH" ]; then
-    rm -f "$ICON_PNG_PATH"
-  fi
+  for icon_file in "$ICON_SVG_PATH" "$ICON_PNG_PATH" "$ICON_128_PATH" "$ICON_PIXMAP_PATH"; do
+    if [ -f "$icon_file" ] || [ -L "$icon_file" ]; then
+      rm -f "$icon_file"
+    fi
+  done
 
   refresh_desktop_caches
 

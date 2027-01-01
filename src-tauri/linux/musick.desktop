@@ -8,4 +8,5 @@ Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Music;Player;
 StartupWMClass=musick
+StartupNotify=true
 Keywords=music;streaming;audio;player;lossless;

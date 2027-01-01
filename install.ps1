@@ -30,6 +30,22 @@ param(
     $userAgent = 'musick-installer'
     $uninstallRegistryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 
+    function Write-Header {
+        param([string]$Title)
+        Write-Host ""
+        Write-Host "musick - $Title" -ForegroundColor White
+        Write-Host "--------------------------------------------" -ForegroundColor DarkGray
+        Write-Host ""
+    }
+
+    function Write-Step {
+        param(
+            [string]$Index,
+            [string]$Message
+        )
+        Write-Host "[$Index] $Message" -ForegroundColor Gray
+    }
+
     function Write-Info {
         param([string]$Message)
         Write-Host "==> $Message"
@@ -43,6 +59,143 @@ param(
     function Write-Warn {
         param([string]$Message)
         Write-Host "[warn] $Message" -ForegroundColor Yellow
+    }
+
+    function Format-ByteSize {
+        param([long]$Bytes)
+        if ($Bytes -ge 1048576) {
+            return ('{0:F1} MB' -f ($Bytes / 1048576.0))
+        }
+        if ($Bytes -ge 1024) {
+            return ('{0:F1} KB' -f ($Bytes / 1024.0))
+        }
+        return "$Bytes B"
+    }
+
+    function Format-TransferRate {
+        param([double]$BytesPerSec)
+        if ($BytesPerSec -ge 1048576.0) {
+            return ('{0:F1} MB/s' -f ($BytesPerSec / 1048576.0))
+        }
+        if ($BytesPerSec -ge 1024.0) {
+            return ('{0:F0} KB/s' -f ($BytesPerSec / 1024.0))
+        }
+        if ($BytesPerSec -gt 0.0) {
+            return ('{0:F0} B/s' -f $BytesPerSec)
+        }
+        return '-- MB/s'
+    }
+
+    function Write-CliProgressBar {
+        param(
+            [long]$CurrentBytes,
+            [long]$TotalBytes,
+            [double]$ElapsedSeconds
+        )
+        if ($TotalBytes -le 0) {
+            return
+        }
+        $barWidth = 28
+        $clamped = if ($CurrentBytes -gt $TotalBytes) { $TotalBytes } else { $CurrentBytes }
+        $pct = [int][Math]::Floor(($clamped * 100.0) / $TotalBytes)
+        if ($pct -gt 100) { $pct = 100 }
+        if ($pct -lt 0) { $pct = 0 }
+        $filled = [int][Math]::Floor(($pct * $barWidth) / 100.0)
+        $empty = $barWidth - $filled
+        $bar = ('#' * $filled) + ('.' * $empty)
+        $rateStr = if ($ElapsedSeconds -gt 0.0 -and $clamped -gt 0) {
+            Format-TransferRate -BytesPerSec ($clamped / $ElapsedSeconds)
+        } else {
+            '-- MB/s'
+        }
+        $curStr = Format-ByteSize -Bytes $clamped
+        $totStr = Format-ByteSize -Bytes $TotalBytes
+        $line = ("`r  [{0}] {1,3}%  {2} / {3}  {4}   " -f $bar, $pct, $curStr, $totStr, $rateStr)
+        Write-Host -NoNewline $line
+    }
+
+    function Invoke-DownloadWithProgress {
+        param(
+            [string]$Url,
+            [string]$OutFile,
+            [hashtable]$Headers
+        )
+        $isRedirected = $true
+        try {
+            $isRedirected = [Console]::IsOutputRedirected
+        } catch {
+            $isRedirected = $true
+        }
+
+        $maxAttempts = 3
+        for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            $resp = $null
+            $inStream = $null
+            $outStream = $null
+            try {
+                $req = [System.Net.HttpWebRequest]::Create($Url)
+                $req.Method = 'GET'
+                $req.AllowAutoRedirect = $true
+                $req.Timeout = 30000
+                $req.ReadWriteTimeout = 30000
+                if ($Headers.ContainsKey('User-Agent')) {
+                    $req.UserAgent = [string]$Headers['User-Agent']
+                }
+                if ($Headers.ContainsKey('Accept')) {
+                    $req.Accept = [string]$Headers['Accept']
+                }
+
+                $resp = $req.GetResponse()
+                $totalBytes = [long]$resp.ContentLength
+                $inStream = $resp.GetResponseStream()
+                $outStream = [System.IO.File]::Create($OutFile)
+                $buffer = New-Object byte[] 65536
+                [long]$downloaded = 0
+                $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+                $lastUpdateMs = -1000.0
+                $showBar = (-not $isRedirected) -and ($totalBytes -gt 0)
+
+                while ($true) {
+                    $read = $inStream.Read($buffer, 0, $buffer.Length)
+                    if ($read -le 0) {
+                        break
+                    }
+                    $outStream.Write($buffer, 0, $read)
+                    $downloaded += $read
+                    if ($showBar -and ($stopwatch.Elapsed.TotalMilliseconds - $lastUpdateMs) -ge 150.0) {
+                        Write-CliProgressBar -CurrentBytes $downloaded -TotalBytes $totalBytes -ElapsedSeconds $stopwatch.Elapsed.TotalSeconds
+                        $lastUpdateMs = $stopwatch.Elapsed.TotalMilliseconds
+                    }
+                }
+
+                $stopwatch.Stop()
+                if ($showBar) {
+                    $finalTotal = if ($totalBytes -gt $downloaded) { $totalBytes } else { $downloaded }
+                    Write-CliProgressBar -CurrentBytes $downloaded -TotalBytes $finalTotal -ElapsedSeconds $stopwatch.Elapsed.TotalSeconds
+                    Write-Host ""
+                }
+                return
+            } catch {
+                if ($null -ne $outStream) { $outStream.Dispose(); $outStream = $null }
+                if ($null -ne $inStream) { $inStream.Dispose(); $inStream = $null }
+                if ($null -ne $resp) { $resp.Close(); $resp = $null }
+                if (Test-Path -LiteralPath $OutFile) {
+                    Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+                }
+                if ($attempt -lt $maxAttempts) {
+                    Write-Warn "Download attempt $attempt failed ($($_.Exception.Message)). Retrying..."
+                    Start-Sleep -Seconds 2
+                } else {
+                    Write-Warn "Streaming download failed ($($_.Exception.Message)); falling back to Invoke-WebRequest."
+                    Invoke-WebRequest -Uri $Url -Headers $Headers -OutFile $OutFile -UseBasicParsing
+                    return
+                }
+            } finally {
+                if ($null -ne $outStream) { $outStream.Dispose() }
+                if ($null -ne $inStream) { $inStream.Dispose() }
+                if ($null -ne $resp) { $resp.Close() }
+            }
+        }
     }
 
     function Enable-Tls12 {
@@ -186,6 +339,7 @@ param(
 
     function Invoke-MusickUninstall {
         param([bool]$UseInteractive)
+        Write-Header "Windows Uninstaller"
         Write-Info "Looking up musick installation in HKCU uninstall registry..."
         $entry = Find-MusickUninstallEntry
         if ($null -eq $entry) {
@@ -252,7 +406,6 @@ param(
     function Get-ReleaseApiUrl {
         param([string]$RequestedVersion)
         if ([string]::IsNullOrWhiteSpace($RequestedVersion) -or $RequestedVersion -ieq 'latest') {
-            Write-Info "Resolving latest musick release..."
             return 'https://api.github.com/repos/endrico-fn/musick/releases/latest'
         }
 
@@ -261,7 +414,6 @@ param(
             $normalized = "v$normalized"
         }
         Assert-SafeTag -Tag $normalized
-        Write-Info "Resolving musick release $normalized..."
         return "https://api.github.com/repos/endrico-fn/musick/releases/tags/$normalized"
     }
 
@@ -276,6 +428,7 @@ param(
             return
         }
 
+        Write-Header "Windows Installer (x64)"
         Enable-Tls12
         $ProgressPreference = 'SilentlyContinue'
 
@@ -287,6 +440,11 @@ param(
             'User-Agent' = $userAgent
         }
 
+        if ([string]::IsNullOrWhiteSpace($Version) -or $Version -ieq 'latest') {
+            Write-Step "1/4" "Resolving latest musick release..."
+        } else {
+            Write-Step "1/4" "Resolving musick release $Version..."
+        }
         $releaseApiUrl = Get-ReleaseApiUrl -RequestedVersion $Version
         $release = Invoke-RestMethod -Uri $releaseApiUrl -Headers $apiHeaders
 
@@ -327,6 +485,16 @@ param(
         }
         $assetUrl = $installerAsset.browser_download_url
         Assert-HttpUrl -Url $assetUrl -Label "installer asset"
+
+        $assetSizeText = ''
+        if ($null -ne $installerAsset.PSObject.Properties['size'] -and
+            ($installerAsset.size -is [int] -or $installerAsset.size -is [long] -or $installerAsset.size -is [decimal] -or $installerAsset.size -is [double])) {
+            $parsedSize = [long]$installerAsset.size
+            if ($parsedSize -gt 0) {
+                $assetSizeText = " ($(Format-ByteSize -Bytes $parsedSize))"
+            }
+        }
+        Write-Ok "Found $tagName - $assetName$assetSizeText"
 
         $tempRoot = [Environment]::GetEnvironmentVariable('TEMP')
         if ([string]::IsNullOrWhiteSpace($tempRoot)) {
@@ -370,10 +538,10 @@ param(
         }
 
         $installerPath = Join-Path -Path $tempDir -ChildPath $assetName
-        Write-Info "Downloading $assetName ($tagName)..."
-        Invoke-WebRequest -Uri $assetUrl -Headers $downloadHeaders -OutFile $installerPath -UseBasicParsing
+        Write-Step "2/4" "Downloading $assetName ($tagName)..."
+        Invoke-DownloadWithProgress -Url $assetUrl -OutFile $installerPath -Headers $downloadHeaders
 
-        Write-Info "Verifying SHA-256 checksum ($checksumSource)..."
+        Write-Step "3/4" "Verifying SHA-256 checksum ($checksumSource)..."
         $actualSha = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualSha -cne $expectedSha) {
             throw "SHA-256 checksum mismatch for '$assetName'. Expected: $expectedSha. Actual: $actualSha."
@@ -381,10 +549,10 @@ param(
         Write-Ok "Checksum verified ($checksumSource)."
 
         if ($Interactive) {
-            Write-Info "Launching interactive installer for musick $tagName..."
+            Write-Step "4/4" "Installing musick $tagName (interactive)..."
             $proc = Start-Process -FilePath $installerPath -Wait -PassThru
         } else {
-            Write-Info "Installing musick $tagName silently for the current user..."
+            Write-Step "4/4" "Installing musick $tagName (current user)..."
             $proc = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -PassThru
         }
 
