@@ -122,6 +122,18 @@ jobs:
               *) cp "$MPV_LIB" src-tauri/resources/libmpv.so.1 ;;
             esac
           fi
+          mkdir -p src-tauri/appimage-libs
+          for lib in libappindicator3.so.1 libdbusmenu-gtk3.so.4 libdbusmenu-glib.so.4; do
+            src="/usr/lib/x86_64-linux-gnu/$lib"
+            if [ ! -e "$src" ]; then
+              src="$(ldconfig -p | awk -v name="$lib" '$1 == name && /x86-64/ { print $NF; exit }')"
+            fi
+            if [ -z "$src" ] || [ ! -e "$src" ]; then
+              echo "::error::Failed to locate $lib for AppImage tray bundling."
+              exit 1
+            fi
+            cp -L "$src" "src-tauri/appimage-libs/$lib"
+          done
 
       - name: Stage Windows runtime libmpv-2.dll & yt-dlp.exe
         if: matrix.os == 'windows-latest'
@@ -174,16 +186,42 @@ jobs:
               echo "::warning::TAURI_SIGNING_PRIVATE_KEY is set, but plugins.updater.pubkey in src-tauri/tauri.conf.json is empty."
             fi
             echo "Updater signing enabled; building signed updater artifacts and latest.json."
-            {
-              echo "tauri_args=--bundles ${MATRIX_BUNDLES} --config src-tauri/tauri.release.conf.json"
-              echo "include_updater_json=true"
-            } >> "$GITHUB_OUTPUT"
+            signing_enabled=true
+            echo "include_updater_json=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not configured; building unsigned bundles without updater artifacts or latest.json."
-            {
-              echo "tauri_args=--bundles ${MATRIX_BUNDLES}"
-              echo "include_updater_json=false"
-            } >> "$GITHUB_OUTPUT"
+            signing_enabled=false
+            echo "include_updater_json=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          node -e '
+            const fs = require("fs");
+            const signingEnabled = process.argv[1] === "true";
+            const bundles = process.argv[2].split(",");
+            const merged = { bundle: {} };
+            if (signingEnabled) {
+              const rel = JSON.parse(fs.readFileSync("src-tauri/tauri.release.conf.json", "utf8"));
+              Object.assign(merged.bundle, rel.bundle || {});
+            }
+            if (bundles.includes("appimage")) {
+              merged.bundle.linux = {
+                ...(merged.bundle.linux || {}),
+                appimage: {
+                  files: {
+                    "/usr/lib/libappindicator3.so.1": "appimage-libs/libappindicator3.so.1",
+                    "/usr/lib/libdbusmenu-gtk3.so.4": "appimage-libs/libdbusmenu-gtk3.so.4",
+                    "/usr/lib/libdbusmenu-glib.so.4": "appimage-libs/libdbusmenu-glib.so.4"
+                  }
+                }
+              };
+            }
+            fs.writeFileSync("src-tauri/tauri.ci.conf.json", JSON.stringify(merged, null, 2) + "\n");
+          ' "$signing_enabled" "$MATRIX_BUNDLES"
+
+          if [ "$signing_enabled" = "true" ] || [[ ",$MATRIX_BUNDLES," == *",appimage,"* ]]; then
+            echo "tauri_args=--bundles ${MATRIX_BUNDLES} --config src-tauri/tauri.ci.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "tauri_args=--bundles ${MATRIX_BUNDLES}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Tauri bundles

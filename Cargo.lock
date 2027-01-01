@@ -2390,6 +2390,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "libloading",
  "musick-audio",
  "musick-core",
  "raw-window-handle",

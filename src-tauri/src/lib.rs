@@ -69,10 +69,6 @@ pub fn run() {
 
             let main_window = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?.build()?;
 
-            if let Err(err) = tray::setup_tray(app.handle()) {
-                error!(error = %err, "system tray initialization skipped");
-            }
-
             audio_events::spawn_audio_event_pump(app.handle().clone(), audio_rx);
             tauri::async_runtime::spawn(async move {
                 let _ =
@@ -81,6 +77,13 @@ pub fn run() {
 
             let _ = main_window.show();
             let _ = main_window.set_focus();
+
+            match tray::setup_tray(app.handle()) {
+                Ok(()) => app.state::<AppState>().set_tray_available(true),
+                Err(err) => {
+                    error!(error = %err, "system tray initialization skipped; closing window will quit musick");
+                }
+            }
 
             // Initialize OS media controls after showing window so Windows SMTC binds cleanly.
             app.state::<AppState>()
@@ -93,7 +96,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                let hide = state.config.try_read().map_or(true, |c| c.close_to_tray);
+                let hide = state.tray_available()
+                    && state.config.try_read().map_or(true, |c| c.close_to_tray);
                 if hide {
                     state.persist_session_blocking();
                     api.prevent_close();

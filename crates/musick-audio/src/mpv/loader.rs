@@ -49,6 +49,9 @@ fn candidate_paths(resource_dir: Option<&Path>) -> Vec<PathBuf> {
             paths.push(res.join("libmpv.so.2"));
             paths.push(res.join("libmpv.so.1"));
             paths.push(res.join("libmpv.so"));
+            paths.push(res.join("resources").join("libmpv.so.2"));
+            paths.push(res.join("resources").join("libmpv.so.1"));
+            paths.push(res.join("resources").join("libmpv.so"));
         }
         if let Ok(exe) = std::env::current_exe()
             && let Some(parent) = exe.parent()
@@ -59,4 +62,19 @@ fn candidate_paths(resource_dir: Option<&Path>) -> Vec<PathBuf> {
     }
 
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn linux_candidate_paths_include_bundled_resources_subdir() {
+        let res = Path::new("/opt/musick/lib/musick");
+        let paths = candidate_paths(Some(res));
+        assert!(paths.contains(&res.join("resources").join("libmpv.so.2")));
+        assert!(paths.contains(&res.join("resources").join("libmpv.so.1")));
+        assert!(paths.contains(&res.join("resources").join("libmpv.so")));
+    }
 }

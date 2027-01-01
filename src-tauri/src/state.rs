@@ -58,6 +58,7 @@ pub struct AppState {
     pub volume_save_seq: AtomicU64,
     pub auto_radio_in_flight: AtomicBool,
     pub native_titlebar_active: AtomicBool,
+    pub tray_available: AtomicBool,
 }
 
 impl AppState {
@@ -143,9 +144,18 @@ impl AppState {
                 volume_save_seq: AtomicU64::new(0),
                 auto_radio_in_flight: AtomicBool::new(false),
                 native_titlebar_active: AtomicBool::new(initial_native_titlebar),
+                tray_available: AtomicBool::new(false),
             },
             audio_rx,
         ))
+    }
+
+    pub fn tray_available(&self) -> bool {
+        self.tray_available.load(Ordering::Relaxed)
+    }
+
+    pub fn set_tray_available(&self, available: bool) {
+        self.tray_available.store(available, Ordering::Relaxed);
     }
 
     pub fn next_stream_req_id(&self) -> u64 {
