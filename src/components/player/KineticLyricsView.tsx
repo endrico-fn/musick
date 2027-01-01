@@ -128,6 +128,18 @@ export function KineticLyricsView({
             dotsEl.style.opacity = "0";
             mountCurrent(nextStanza);
             setActiveSourceIdx(nextStanza.sourceLineIndex);
+            const reduced =
+              typeof window !== "undefined" &&
+              window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+            if (!reduced && typeof blockEl.animate === "function") {
+              blockEl.animate(
+                [
+                  { opacity: 0, transform: "translate3d(0, 6px, 0)" },
+                  { opacity: 1, transform: "translate3d(0, 0, 0)" },
+                ],
+                { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+              );
+            }
           }
         }
       }

@@ -1,10 +1,15 @@
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useRef } from "react";
 
-import type { LyricLine, LyricWord } from "@/api/types";
+import type { LyricLine } from "@/api/types";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
-import { getInterpolatedPositionMs, usePlaybackStore } from "@/stores/playback";
+import { DURATION_MICRO, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
+import { usePlaybackStore } from "@/stores/playback";
+
+import { ScriptActiveWordLine } from "./ScriptActiveWordLine";
+import { smoothScrollViewportTo } from "./script-lyrics-helpers";
 
 interface ScriptLyricsViewProps {
   synced: LyricLine[];
@@ -15,13 +20,14 @@ interface ScriptLyricsViewProps {
 }
 
 const MANUAL_SCROLL_PAUSE_MS = 3500;
+const LYRIC_SCROLL_DURATION_MS = 360;
 
 function lineOpacityClass(dist: number, hasActive: boolean, isPast: boolean): string {
   if (!hasActive) return "opacity-85";
   if (dist === 0) return "opacity-100";
-  if (dist === 1) return isPast ? "opacity-45" : "opacity-60";
-  if (dist === 2) return "opacity-35";
-  return "opacity-22";
+  if (dist === 1) return isPast ? "opacity-42" : "opacity-56";
+  if (dist === 2) return "opacity-30";
+  return "opacity-20";
 }
 
 function findScriptActiveIndex(synced: LyricLine[], positionMs: number, offsetMs: number): number {
@@ -39,74 +45,6 @@ function findScriptActiveIndex(synced: LyricLine[], positionMs: number, offsetMs
   return idx;
 }
 
-function ActiveWordLine({ words, offsetMs }: { words: LyricWord[]; offsetMs: number }) {
-  const containerRef = useRef<HTMLSpanElement>(null);
-
-  const wordEntries = useMemo(() => {
-    const counts = new Map<string, number>();
-    return words.map((word, idx) => {
-      const base = `${word.time_ms}-${word.text}`;
-      const occ = (counts.get(base) ?? 0) + 1;
-      counts.set(base, occ);
-      return { word, hasLeadingSpace: idx > 0, key: `${base}#${occ}` };
-    });
-  }, [words]);
-
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root || words.length === 0) return;
-    const spans = Array.from(root.children) as HTMLSpanElement[];
-    const startTimes = words.map((w) => w.time_ms);
-    let rafId = 0;
-
-    const paint = () => {
-      const state = usePlaybackStore.getState();
-      const tMs = getInterpolatedPositionMs(state) + offsetMs + 60;
-      for (let i = 0; i < spans.length; i++) {
-        const span = spans[i];
-        const startMs = startTimes[i];
-        if (span && startMs !== undefined) {
-          span.style.opacity = tMs >= startMs ? "1" : "0.42";
-        }
-      }
-      if (state.status.kind === "playing") {
-        rafId = window.requestAnimationFrame(paint);
-      } else {
-        rafId = 0;
-      }
-    };
-
-    paint();
-    const unsub = usePlaybackStore.subscribe((st) => {
-      if (st.status.kind === "playing" && rafId === 0) {
-        rafId = window.requestAnimationFrame(paint);
-      } else if (st.status.kind !== "playing") {
-        if (rafId !== 0) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
-        paint();
-      }
-    });
-
-    return () => {
-      unsub();
-      if (rafId !== 0) window.cancelAnimationFrame(rafId);
-    };
-  }, [words, offsetMs]);
-
-  return (
-    <span ref={containerRef} dir="auto" className="block text-section font-semibold leading-snug">
-      {wordEntries.map(({ word, hasLeadingSpace, key }) => (
-        <span key={key} className="transition-opacity duration-fast">
-          {hasLeadingSpace ? " " : ""}
-          {word.text}
-        </span>
-      ))}
-    </span>
-  );
-}
-
 export function ScriptLyricsView({
   synced,
   plainLines,
@@ -117,6 +55,7 @@ export function ScriptLyricsView({
   const viewportRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const pauseAutoScrollUntilRef = useRef(0);
+  const cancelScrollRef = useRef<(() => void) | null>(null);
 
   const lyricsOffsetMs = usePlaybackStore((s) => s.lyricsOffsetMs);
   const resetLyricsOffset = usePlaybackStore((s) => s.resetLyricsOffset);
@@ -143,8 +82,6 @@ export function ScriptLyricsView({
     });
   }, [plainLines]);
 
-  // Scroll strictly within the lyrics ScrollArea viewport — NEVER use `scrollIntoView()`,
-  // which propagates to outer `overflow-hidden` ancestors at the end of a song and lifts the UI.
   useEffect(() => {
     if (activeIndex < 0) return;
     if (performance.now() < pauseAutoScrollUntilRef.current) return;
@@ -152,16 +89,26 @@ export function ScriptLyricsView({
     const target = activeRef.current;
     if (!viewport || !target) return;
 
+    cancelScrollRef.current?.();
     const vpRect = viewport.getBoundingClientRect();
     const elRect = target.getBoundingClientRect();
     const desiredTop =
       viewport.scrollTop + (elRect.top - vpRect.top) - vpRect.height / 2 + elRect.height / 2;
-    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    const clampedTop = Math.max(0, Math.min(maxScroll, desiredTop));
-    viewport.scrollTo({ top: clampedTop, behavior: "smooth" });
+    cancelScrollRef.current = smoothScrollViewportTo(
+      viewport,
+      desiredTop,
+      LYRIC_SCROLL_DURATION_MS,
+    );
+
+    return () => {
+      cancelScrollRef.current?.();
+      cancelScrollRef.current = null;
+    };
   }, [activeIndex]);
 
   const noteUserScroll = () => {
+    cancelScrollRef.current?.();
+    cancelScrollRef.current = null;
     pauseAutoScrollUntilRef.current = performance.now() + MANUAL_SCROLL_PAUSE_MS;
   };
 
@@ -196,7 +143,7 @@ export function ScriptLyricsView({
                       onSeekMs(line.time_ms);
                     }}
                     className={cn(
-                      "block w-full origin-left cursor-pointer py-1 text-left transition-[opacity,transform,color] duration-view ease-utilitarian hover:opacity-100 hover:text-text-primary",
+                      "block w-full origin-left cursor-pointer py-1 text-left transition-[opacity,transform,color] duration-lyric ease-utilitarian hover:opacity-100 hover:text-text-primary will-change-transform",
                       lineOpacityClass(dist, activeIndex >= 0, isPast),
                       isActive
                         ? "scale-[1.015] text-text-primary"
@@ -231,12 +178,14 @@ export function ScriptLyricsView({
                         />
                       </span>
                     ) : isActive && line.words && line.words.length > 0 ? (
-                      <ActiveWordLine words={line.words} offsetMs={lyricsOffsetMs} />
+                      <ScriptActiveWordLine words={line.words} offsetMs={lyricsOffsetMs} />
                     ) : (
+                      // Keep font-weight locked at font-semibold so line width never snaps
+                      // when activating or deactivating a row.
                       <span
                         className={cn(
-                          "block text-section leading-snug transition-colors duration-view",
-                          isActive ? "font-semibold text-text-primary" : "font-medium",
+                          "block text-section font-semibold leading-snug transition-colors duration-lyric",
+                          isActive && "text-text-primary",
                         )}
                       >
                         {line.text}
@@ -278,19 +227,37 @@ export function ScriptLyricsView({
         </div>
       </ScrollArea>
 
-      {hasSynced && lyricsOffsetMs !== 0 ? (
-        <div className="absolute right-4 bottom-3 sm:right-6">
-          <Tooltip label="Click to reset sync offset ([ / ] ±100ms)">
-            <button
-              type="button"
-              onClick={resetLyricsOffset}
-              className="cursor-pointer rounded-full border border-border-subtle/80 bg-bg-elevated/85 px-2.5 py-1 font-mono text-meta tabular-nums text-text-secondary transition-colors duration-fast hover:border-border-strong hover:text-text-primary"
-            >
-              Offset {lyricsOffsetMs > 0 ? `+${lyricsOffsetMs}` : lyricsOffsetMs}ms
-            </button>
-          </Tooltip>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {hasSynced && lyricsOffsetMs !== 0 ? (
+          <m.div
+            key="lyrics-offset-badge"
+            initial={{ opacity: 0, scale: 0.9, y: 4 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              transition: { duration: 0.18, ease: EASE_ENTER },
+            }}
+            exit={{
+              opacity: 0,
+              scale: 0.92,
+              y: 2,
+              transition: { duration: DURATION_MICRO, ease: EASE_EXIT },
+            }}
+            className="absolute right-4 bottom-3 sm:right-6"
+          >
+            <Tooltip label="Click to reset sync offset ([ / ] ±100ms)">
+              <button
+                type="button"
+                onClick={resetLyricsOffset}
+                className="cursor-pointer rounded-full border border-border-subtle/80 bg-bg-elevated/85 px-2.5 py-1 font-mono text-meta tabular-nums text-text-secondary transition-[color,background-color,border-color,transform] duration-fast hover:border-border-strong hover:text-text-primary active:scale-95"
+              >
+                Offset {lyricsOffsetMs > 0 ? `+${lyricsOffsetMs}` : lyricsOffsetMs}ms
+              </button>
+            </Tooltip>
+          </m.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

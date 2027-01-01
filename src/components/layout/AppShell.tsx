@@ -11,10 +11,8 @@ import { ScrollArea } from "@/components/primitives/ScrollArea";
 import { ToastViewport } from "@/components/primitives/ToastViewport";
 import { UpdateDialog } from "@/components/updater/UpdateDialog";
 import { cn } from "@/lib/cn";
+import { DURATION_VIEW, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import { useUiStore } from "@/stores/ui";
-
-const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
-const EXIT_EASE = [0.4, 0, 0.2, 1] as const;
 
 export function AppShell({
   routeKey,
@@ -83,10 +81,10 @@ export function AppShell({
               <ScrollArea viewportRef={scrollViewportRef} className="h-full w-full">
                 <m.div
                   key={routeKey}
-                  initial={{ opacity: 0.92 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.14, ease: MOTION_EASE }}
-                  className="min-h-full min-w-0 pb-10"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: DURATION_VIEW, ease: EASE_ENTER }}
+                  className="min-h-full min-w-0 pb-10 will-change-transform"
                 >
                   {children}
                 </m.div>
@@ -106,11 +104,11 @@ export function AppShell({
                 initial={{ y: "100%" }}
                 animate={{
                   y: "0%",
-                  transition: { duration: 0.26, ease: MOTION_EASE },
+                  transition: { duration: 0.26, ease: EASE_ENTER },
                 }}
                 exit={{
                   y: "100%",
-                  transition: { duration: 0.22, ease: EXIT_EASE },
+                  transition: { duration: 0.22, ease: EASE_EXIT },
                 }}
                 className="absolute inset-0 z-20 overflow-clip bg-bg-void will-change-transform"
               >
@@ -127,7 +125,7 @@ export function AppShell({
         animate={{ y: playerOpen ? "100%" : "0%" }}
         transition={{
           duration: playerOpen ? 0.16 : 0.24,
-          ease: playerOpen ? EXIT_EASE : MOTION_EASE,
+          ease: playerOpen ? EASE_EXIT : EASE_ENTER,
         }}
         aria-hidden={playerOpen}
         inert={playerOpen || undefined}

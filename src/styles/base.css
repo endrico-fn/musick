@@ -12,8 +12,16 @@
   transition-duration: var(--duration-view);
 }
 
+@utility duration-lyric {
+  transition-duration: var(--duration-lyric);
+}
+
 @utility ease-utilitarian {
   transition-timing-function: var(--ease-utilitarian);
+}
+
+@utility ease-exit {
+  transition-timing-function: var(--ease-exit);
 }
 
 @layer base {

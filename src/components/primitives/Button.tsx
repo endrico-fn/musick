@@ -4,11 +4,11 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 font-medium transition-colors duration-fast ease-utilitarian cursor-pointer select-none disabled:opacity-40 disabled:pointer-events-none",
+  "inline-flex items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,opacity,transform] duration-fast ease-utilitarian cursor-pointer select-none active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none",
   {
     variants: {
       variant: {
-        primary: "bg-accent text-accent-fg rounded-md hover:bg-text-primary/90 active:scale-[0.98]",
+        primary: "bg-accent text-accent-fg rounded-md hover:bg-text-primary/90",
         secondary:
           "bg-bg-elevated text-text-primary border border-border-subtle rounded-md hover:bg-bg-hover hover:border-border-strong",
         ghost: "text-text-secondary rounded-md hover:bg-bg-hover hover:text-text-primary",
