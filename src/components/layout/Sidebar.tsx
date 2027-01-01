@@ -49,6 +49,7 @@ export function Sidebar({
   const renderRailContent = (isCompact: boolean, isMobileDrawer: boolean) => {
     const dragAttr = !effectiveNativeTitlebar && !isMobileDrawer ? "" : undefined;
     const controlsDisabled = hidden && !isMobileDrawer;
+    const indicatorScope = isMobileDrawer ? "mobile" : "desktop";
 
     return (
       <div className="flex h-full w-full min-w-0 flex-col">
@@ -113,6 +114,7 @@ export function Sidebar({
             label="Home"
             collapsed={isCompact}
             disabled={controlsDisabled}
+            indicatorScope={indicatorScope}
             active={current.page === "home"}
             onClick={() => handleNavigate(() => navigate({ page: "home" }))}
           />
@@ -121,6 +123,7 @@ export function Sidebar({
             label="Library"
             collapsed={isCompact}
             disabled={controlsDisabled}
+            indicatorScope={indicatorScope}
             active={current.page === "library"}
             onClick={() => handleNavigate(() => navigate({ page: "library", tab: "playlists" }))}
           />
@@ -141,6 +144,7 @@ export function Sidebar({
             }
             collapsed={isCompact}
             disabled={controlsDisabled}
+            indicatorScope={indicatorScope}
             active={current.page === "liked"}
             onClick={() => handleNavigate(() => navigate({ page: "liked" }))}
           />
@@ -150,6 +154,7 @@ export function Sidebar({
             trailing={isPlaying ? <EqualizerBars active /> : undefined}
             collapsed={isCompact}
             disabled={controlsDisabled}
+            indicatorScope={indicatorScope}
             active={current.page === "player"}
             onClick={() => handleNavigate(() => navigate({ page: "player" }))}
           />
@@ -175,6 +180,7 @@ export function Sidebar({
             label="Settings"
             collapsed={isCompact}
             disabled={controlsDisabled}
+            indicatorScope={indicatorScope}
             active={current.page === "settings"}
             onClick={() => handleNavigate(() => navigate({ page: "settings" }))}
           />

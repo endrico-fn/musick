@@ -9,11 +9,11 @@ import { usePlaybackStore } from "@/stores/playback";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 
+import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
+
 import { KineticLyricsView } from "./KineticLyricsView";
 import { ScriptLyricsView } from "./ScriptLyricsView";
 import { StageUpNextView } from "./StageUpNextView";
-
-const PANE_EASE = [0.22, 1, 0.36, 1] as const;
 
 export function LyricsPanel() {
   const track = usePlaybackStore((s) => s.track);
@@ -103,9 +103,9 @@ export function LyricsPanel() {
       <AnimatePresence mode="wait" initial={false}>
         <m.div
           key={viewKey}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0, transition: { duration: 0.16, ease: PANE_EASE } }}
-          exit={{ opacity: 0, transition: { duration: 0.08, ease: PANE_EASE } }}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: EASE_ENTER } }}
+          exit={{ opacity: 0, y: -3, transition: { duration: 0.1, ease: EASE_EXIT } }}
           className="flex min-h-0 flex-1 flex-col overflow-clip"
         >
           {content}
