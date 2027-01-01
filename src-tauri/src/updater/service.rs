@@ -13,6 +13,7 @@ pub use super::install::{download_update, install_update_and_restart};
 use super::{
     PendingCheckAction, PendingUpdate, UpdateInstallMode, UpdateSnapshot, UpdateStatus,
     pending_action_after_check, resolve_check_outcome, should_block_check,
+    status_after_skip_rollback,
 };
 
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(8);
@@ -95,32 +96,53 @@ pub async fn skip_update_version(
     app: &AppHandle,
     version: String,
 ) -> Result<(), String> {
-    if matches!(
-        state.updater.inner.lock().await.snapshot.status,
-        UpdateStatus::Installing { .. }
-    ) {
-        return Err("cannot skip update while installation is in progress".to_string());
-    }
     let normalized = normalize_skipped_version(Some(&version));
-    let mut cfg_save = state.config.read().await.clone();
-    cfg_save.skipped_update_version.clone_from(&normalized);
-    let paths = state.paths.clone();
-    tokio::task::spawn_blocking(move || cfg_save.save(&paths))
-        .await
-        .map_err(|e| format!("config worker error: {e}"))?
-        .map_err(|e| e.to_string())?;
-
-    let snap = {
+    let (prev_pending, prev_status, idle_snap) = {
         let mut inner = state.updater.inner.lock().await;
         if matches!(inner.snapshot.status, UpdateStatus::Installing { .. }) {
             return Err("cannot skip update while installation is in progress".to_string());
         }
-        inner.pending = None;
-        inner.snapshot.status = UpdateStatus::Idle;
-        inner.snapshot.clone()
+        let prev_pending = inner.pending.take();
+        let prev_status = std::mem::replace(&mut inner.snapshot.status, UpdateStatus::Idle);
+        (prev_pending, prev_status, inner.snapshot.clone())
     };
-    state.config.write().await.skipped_update_version = normalized;
-    events::emit_update_state(app, &snap);
+
+    let (prev_skipped, cfg_save) = {
+        let mut cfg = state.config.write().await;
+        let prev_skipped = cfg.skipped_update_version.clone();
+        cfg.skipped_update_version.clone_from(&normalized);
+        (prev_skipped, cfg.clone())
+    };
+
+    let paths = state.paths.clone();
+    let save_res = tokio::task::spawn_blocking(move || cfg_save.save(&paths))
+        .await
+        .map_err(|e| format!("config worker error: {e}"))
+        .and_then(|res| res.map_err(|e| e.to_string()));
+    if let Err(err) = save_res {
+        {
+            let mut cfg = state.config.write().await;
+            if cfg.skipped_update_version == normalized {
+                cfg.skipped_update_version = prev_skipped;
+            }
+        }
+        let rollback_snap = {
+            let mut inner = state.updater.inner.lock().await;
+            if matches!(inner.snapshot.status, UpdateStatus::Idle) && inner.pending.is_none() {
+                inner.pending = prev_pending;
+                inner.snapshot.status = status_after_skip_rollback(prev_status);
+                Some(inner.snapshot.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(snap) = rollback_snap {
+            events::emit_update_state(app, &snap);
+        }
+        return Err(err);
+    }
+
+    events::emit_update_state(app, &idle_snap);
     Ok(())
 }
 

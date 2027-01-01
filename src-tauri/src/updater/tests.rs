@@ -262,3 +262,25 @@ fn can_commit_download_rejects_skipped_or_replaced_downloads() {
         "0.3.0"
     ));
 }
+
+#[test]
+fn status_after_skip_rollback_avoids_stuck_in_flight_states() {
+    let info = sample_info("0.3.0");
+    assert_eq!(
+        status_after_skip_rollback(UpdateStatus::Downloading {
+            info: info.clone(),
+            downloaded_bytes: 50,
+            total_bytes: Some(100),
+            progress_pct: 50,
+        }),
+        UpdateStatus::Available { info: info.clone() }
+    );
+    assert_eq!(
+        status_after_skip_rollback(UpdateStatus::Checking),
+        UpdateStatus::Idle
+    );
+    assert_eq!(
+        status_after_skip_rollback(UpdateStatus::ReadyToInstall { info: info.clone() }),
+        UpdateStatus::ReadyToInstall { info }
+    );
+}

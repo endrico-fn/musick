@@ -252,5 +252,13 @@ pub fn can_commit_download(status: &UpdateStatus, has_pending: bool, version: &s
         && matches!(status, UpdateStatus::Downloading { info, .. } if info.version == version)
 }
 
+pub fn status_after_skip_rollback(prev_status: UpdateStatus) -> UpdateStatus {
+    match prev_status {
+        UpdateStatus::Downloading { info, .. } => UpdateStatus::Available { info },
+        UpdateStatus::Checking => UpdateStatus::Idle,
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests;
