@@ -26,7 +26,7 @@ pub fn window_toggle_maximize(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn window_close(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
-    let close_to_tray = state.config.read().await.close_to_tray;
+    let close_to_tray = state.tray_available() && state.config.read().await.close_to_tray;
     if close_to_tray {
         state.persist_session().await;
         if let Some(win) = app.get_webview_window("main") {

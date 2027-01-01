@@ -48,6 +48,7 @@ impl StreamResolver {
         let mut candidates = Vec::new();
         if let Some(res) = resource_dir {
             candidates.push(res.join(bin_name));
+            candidates.push(res.join("resources").join(bin_name));
         }
         candidates.push(paths.bin_dir().join(bin_name));
 
