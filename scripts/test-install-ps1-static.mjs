@@ -369,4 +369,19 @@ describe("install.ps1 static contract", () => {
     assert.match(content, /GetFolderPath\(['"]Programs['"]\)/);
     assert.match(content, /musick\.lnk/);
   });
+
+  test("implements streaming progress bar, 3-attempt retry, and structured CLI output", () => {
+    const content = readScript();
+    assert.match(content, /function\s+Write-Header\b/);
+    assert.match(content, /function\s+Write-Step\b/);
+    assert.match(content, /function\s+Write-CliProgressBar\b/);
+    assert.match(content, /function\s+Invoke-DownloadWithProgress\b/);
+    assert.match(content, /\[System\.Net\.HttpWebRequest\]::Create/);
+    assert.match(content, /\$maxAttempts\s*=\s*3/);
+    assert.match(content, /\[Console\]::IsOutputRedirected/);
+    assert.match(content, /Start-Sleep\s+-Seconds\s+2/);
+    assert.match(content, /Invoke-DownloadWithProgress\s+-Url\s+\$assetUrl/);
+    assert.match(content, /Write-Header\s+["']Windows Installer \(x64\)["']/);
+    assert.match(content, /Write-Header\s+["']Windows Uninstaller["']/);
+  });
 });

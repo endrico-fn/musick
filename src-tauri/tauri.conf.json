@@ -53,6 +53,7 @@
         ],
         "files": {
           "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/icons/hicolor/256x256/apps/musick.png": "icons/128x128@2x.png",
           "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
           "/usr/share/applications/musick.desktop": "linux/musick.desktop"
         }
@@ -64,6 +65,7 @@
         ],
         "files": {
           "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
+          "/usr/share/icons/hicolor/256x256/apps/musick.png": "icons/128x128@2x.png",
           "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
           "/usr/share/applications/musick.desktop": "linux/musick.desktop"
         }
