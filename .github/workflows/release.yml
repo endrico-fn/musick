@@ -149,11 +149,50 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure updater signing
+        id: signing
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          MATRIX_BUNDLES: ${{ matrix.bundles }}
+        run: |
+          set -euo pipefail
+          pubkey="$(node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            const key = cfg?.plugins?.updater?.pubkey ?? "";
+            process.stdout.write(String(key).trim());
+          ')"
+
+          if [ -n "$pubkey" ] && [ -z "$(printf '%s' "${TAURI_SIGNING_PRIVATE_KEY:-}" | tr -d '[:space:]')" ]; then
+            echo "::error::plugins.updater.pubkey is set in src-tauri/tauri.conf.json, but TAURI_SIGNING_PRIVATE_KEY secret is missing. Add TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD if set) to GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -n "$(printf '%s' "${TAURI_SIGNING_PRIVATE_KEY:-}" | tr -d '[:space:]')" ]; then
+            if [ -z "$pubkey" ]; then
+              echo "::warning::TAURI_SIGNING_PRIVATE_KEY is set, but plugins.updater.pubkey in src-tauri/tauri.conf.json is empty."
+            fi
+            echo "Updater signing enabled; building signed updater artifacts and latest.json."
+            {
+              echo "tauri_args=--bundles ${MATRIX_BUNDLES} --config src-tauri/tauri.release.conf.json"
+              echo "include_updater_json=true"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not configured; building unsigned bundles without updater artifacts or latest.json."
+            {
+              echo "tauri_args=--bundles ${MATRIX_BUNDLES}"
+              echo "include_updater_json=false"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Tauri bundles
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPIMAGE_EXTRACT_AND_RUN: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "musick ${{ github.ref_name }}"
@@ -167,4 +206,45 @@ jobs:
             - **Windows (x64):** `x64-setup.exe`
           releaseDraft: true
           prerelease: false
-          args: --bundles ${{ matrix.bundles }}
+          uploadUpdaterJson: ${{ steps.signing.outputs.include_updater_json == 'true' }}
+          updaterJsonPreferNsis: true
+          args: ${{ steps.signing.outputs.tauri_args }}
+
+  checksums:
+    name: Generate SHA256SUMS.txt
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download release installers and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$REPO" \
+            --dir "$WORK_DIR" \
+            --pattern '*.AppImage' \
+            --pattern '*.deb' \
+            --pattern '*.rpm' \
+            --pattern '*-setup.exe'
+
+          shopt -s nullglob
+          cd "$WORK_DIR"
+          files=( *.AppImage *.deb *.rpm *-setup.exe )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installer assets found for release ${RELEASE_TAG}."
+            exit 1
+          fi
+
+          mapfile -d '' -t sorted_files < <(printf '%s\0' "${files[@]}" | LC_ALL=C sort -z)
+          LC_ALL=C sha256sum "${sorted_files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          gh release upload "$RELEASE_TAG" SHA256SUMS.txt --repo "$REPO" --clobber

@@ -123,9 +123,8 @@ impl InnerTubeClient {
             self.post_browse(&explore_body),
         );
 
-        let (mood_chips, curated_shelves) = home_res
-            .map(|resp| parser::parse_home_curated_feed(&resp))
-            .unwrap_or_default();
+        let (mood_chips, curated_shelves) =
+            home_res.map_or_default(|resp| parser::parse_home_curated_feed(&resp));
         let (chart_shelves, chart_pid, charts_err) = match charts_res {
             Ok(resp) => {
                 let (s, p) = parser::parse_global_charts_feed(&resp);

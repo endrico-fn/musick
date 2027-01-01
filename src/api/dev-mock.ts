@@ -9,6 +9,7 @@ import {
   PREVIEW_TRACKS,
   PREVIEW_TRANSLATED_ID,
 } from "./dev-mock-data";
+import { handleDevMockUpdaterCommand } from "./dev-mock-updater";
 import type {
   AlbumDetail,
   ArtistProfile,
@@ -38,6 +39,8 @@ const state = {
     auto_radio: true,
     use_native_titlebar: false,
     close_to_tray: true,
+    auto_check_updates: true,
+    skipped_update_version: null as string | null,
     lyrics_translate_lang: "en",
     catalog_region: "US",
   },
@@ -288,6 +291,6 @@ export function createDevMockCommand(cmd: string, args: Record<string, unknown> 
     case "clear_downloads":
       return 0;
     default:
-      return undefined;
+      return handleDevMockUpdaterCommand(cmd, args);
   }
 }

@@ -23,6 +23,7 @@ import type {
   TranslatedLyrics,
   UpdatedSettings,
 } from "./types";
+import type { UpdateSnapshot } from "./updater-types";
 
 let devMockLoader: Promise<typeof import("./dev-mock")> | null = null;
 
@@ -126,4 +127,11 @@ export const api = {
   windowIsMaximized: () => call<boolean>("window_is_maximized"),
   openExternalUrl: (url: string) =>
     import.meta.env.DEV && !isTauriRuntime() ? Promise.resolve() : openUrl(url),
+
+  // Updates
+  getUpdateSnapshot: () => call<UpdateSnapshot>("get_update_snapshot"),
+  checkForUpdates: (manual: boolean) => call<UpdateSnapshot>("check_for_updates", { manual }),
+  downloadUpdate: () => call<void>("download_update"),
+  installUpdateAndRestart: () => call<void>("install_update_and_restart"),
+  skipUpdateVersion: (version: string) => call<void>("skip_update_version", { version }),
 };

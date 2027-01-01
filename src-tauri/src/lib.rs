@@ -6,6 +6,7 @@ mod playback_bg;
 mod playback_ops;
 mod state;
 mod tray;
+mod updater;
 
 use tauri::{Manager, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
@@ -48,6 +49,12 @@ pub fn run() {
             let db_for_prune = app_state.db.clone();
 
             app.manage(app_state);
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.state::<AppState>()
+                .updater
+                .configure_from_app(app.handle());
 
             let mut win_cfg = app
                 .config()
@@ -79,6 +86,7 @@ pub fn run() {
             app.state::<AppState>()
                 .media_controls
                 .initialize(app.handle());
+            updater::service::spawn_background_checker(app.handle().clone());
 
             Ok(())
         })
@@ -151,6 +159,11 @@ pub fn run() {
             commands::settings::get_settings_snapshot,
             commands::settings::update_settings,
             commands::settings::clear_caches,
+            commands::updater::get_update_snapshot,
+            commands::updater::check_for_updates,
+            commands::updater::download_update,
+            commands::updater::install_update_and_restart,
+            commands::updater::skip_update_version,
             commands::window::window_minimize,
             commands::window::window_toggle_maximize,
             commands::window::window_close,

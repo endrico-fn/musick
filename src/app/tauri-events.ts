@@ -9,12 +9,14 @@ import type {
   QueueSnapshot,
   ToastPayload,
 } from "@/api/types";
+import type { UpdateSnapshot } from "@/api/updater-types";
 import { browseCache } from "@/lib/browse-cache";
 import { clearTrackLinkCache } from "@/lib/track-navigation";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useLibraryStore } from "@/stores/library";
 import { usePlaybackStore } from "@/stores/playback";
 import { useUiStore } from "@/stores/ui";
+import { useUpdaterStore } from "@/stores/updater";
 
 export async function subscribeTauriEvents(): Promise<() => void> {
   const unlisteners: UnlistenFn[] = [];
@@ -75,6 +77,12 @@ export async function subscribeTauriEvents(): Promise<() => void> {
         if (e.payload.status === "failed" && e.payload.error) {
           useUiStore.getState().pushToast(`Download failed: ${e.payload.error}`, "error");
         }
+      }),
+    );
+
+    unlisteners.push(
+      await listen<UpdateSnapshot>("musick://update-state", (e) => {
+        useUpdaterStore.getState().applySnapshot(e.payload);
       }),
     );
   } catch {
