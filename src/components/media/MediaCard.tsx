@@ -39,7 +39,7 @@ export function MediaCard({
           type="button"
           onClick={onClick}
           aria-label={`Open ${title}`}
-          className="block w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          className="block w-full cursor-pointer rounded-md text-left transition-transform duration-fast ease-utilitarian active:scale-[0.985] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
           <ArtworkFrame
             src={thumbnailUrl}
@@ -59,7 +59,7 @@ export function MediaCard({
             type="button"
             aria-label={`Play ${title}`}
             onClick={onQuickPlay}
-            className="absolute right-2.5 bottom-2.5 flex h-9 w-9 translate-y-1.5 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow-xl transition-[opacity,transform] duration-fast ease-utilitarian hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
+            className="absolute right-2.5 bottom-2.5 flex h-9 w-9 translate-y-1.5 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow-xl transition-[opacity,transform] duration-fast ease-utilitarian hover:scale-105 active:scale-95 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
           >
             <Play className="ml-0.5 h-3.5 w-3.5 fill-current" strokeWidth={1.8} />
           </button>

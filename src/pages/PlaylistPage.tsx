@@ -9,6 +9,7 @@ import { PlaylistHeroActions } from "@/components/media/PlaylistHeroActions";
 import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
 import { Input } from "@/components/primitives/Input";
+import { DataReveal } from "@/components/primitives/PageReveal";
 import { browseCache } from "@/lib/browse-cache";
 import { formatSeconds, formatTrackCount } from "@/lib/format";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
@@ -27,6 +28,7 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
   const pushToast = useUiStore((s) => s.pushToast);
 
   const cached = !isLocal ? browseCache.getPlaylist(playlistId, false) : null;
+  const wasCachedRef = useRef(Boolean(cached));
   const [detail, setDetail] = useState<PlaylistDetail | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const showSkeleton = useDelayedFlag(loading && !detail, 110);
@@ -55,6 +57,7 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
     async (silent = false) => {
       const seq = ++reqSeqRef.current;
       const hit = !silent && !isLocal ? browseCache.getPlaylist(playlistId, false) : null;
+      if (!silent) wasCachedRef.current = Boolean(hit);
       if (hit) {
         setDetail(hit);
         setLoading(false);
@@ -177,7 +180,7 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
   };
 
   return (
-    <div className="pb-6">
+    <DataReveal fadeIn={!wasCachedRef.current} className="pb-6">
       <DetailHero
         mode="artwork"
         kicker={isLocal ? "Playlist · Saved" : "Playlist"}
@@ -250,6 +253,6 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
           />
         )}
       </div>
-    </div>
+    </DataReveal>
   );
 }

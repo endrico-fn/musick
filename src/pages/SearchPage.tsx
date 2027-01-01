@@ -13,7 +13,9 @@ import {
 import { RemotePlaylistCard } from "@/components/media/RemotePlaylistCard";
 import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
+import { DataReveal } from "@/components/primitives/PageReveal";
 import { SearchResultsSkeleton } from "@/components/primitives/Skeleton";
+import { SlidingPillTabs } from "@/components/primitives/SlidingPillTabs";
 import { Spinner } from "@/components/primitives/Spinner";
 import { SearchTopResult } from "@/components/search/SearchTopResult";
 import { browseCache } from "@/lib/browse-cache";
@@ -36,6 +38,7 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
   const pushToast = useUiStore((s) => s.pushToast);
 
   const cached = browseCache.getSearch(query, filter);
+  const wasCachedRef = useRef(Boolean(cached));
   const [results, setResults] = useState<SearchResults | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const showSkeleton = useDelayedFlag(loading, 110);
@@ -46,6 +49,7 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
     const seq = ++reqSeqRef.current;
     setLoadingMore(false);
     const hit = browseCache.getSearch(query, filter);
+    wasCachedRef.current = Boolean(hit);
     if (hit) {
       setResults(hit);
       setLoading(false);
@@ -124,19 +128,13 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
             “{query}”
           </h1>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => (
-            <Button
-              key={f.id}
-              variant="pill"
-              size="sm"
-              active={filter === f.id}
-              onClick={() => navigate({ page: "search", query, filter: f.id })}
-            >
-              {f.label}
-            </Button>
-          ))}
-        </div>
+        <SlidingPillTabs
+          items={FILTERS}
+          value={filter}
+          onChange={(nextFilter) => navigate({ page: "search", query, filter: nextFilter })}
+          layoutId="search-filters"
+          ariaLabel="Search result filters"
+        />
       </div>
 
       {loading ? (
@@ -161,7 +159,7 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
           description={`Nothing matched "${query}" in this filter. Try switching to All or refining your keywords.`}
         />
       ) : (
-        <div className="space-y-8">
+        <DataReveal key={`${query}-${filter}`} fadeIn={!wasCachedRef.current} className="space-y-8">
           <SearchTopResult results={results} />
 
           {results.songs.length > 0 ? (
@@ -254,7 +252,7 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
               </Button>
             </div>
           ) : null}
-        </div>
+        </DataReveal>
       )}
     </div>
   );

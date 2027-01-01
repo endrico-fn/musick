@@ -15,6 +15,7 @@ import {
 } from "@/components/media/MediaSections";
 import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
+import { DataReveal } from "@/components/primitives/PageReveal";
 import { browseCache } from "@/lib/browse-cache";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useLibraryStore } from "@/stores/library";
@@ -33,6 +34,7 @@ export function ArtistPage({ browseId }: { browseId: string }) {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const cached = browseCache.getArtist(browseId);
+  const wasCachedRef = useRef(Boolean(cached));
   const [artist, setArtist] = useState<ArtistProfile | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const showSkeleton = useDelayedFlag(loading && !artist, 110);
@@ -43,6 +45,7 @@ export function ArtistPage({ browseId }: { browseId: string }) {
     const seq = ++reqSeqRef.current;
     setSongExpandStage(0);
     const hit = browseCache.getArtist(browseId);
+    wasCachedRef.current = Boolean(hit);
     if (hit) {
       setArtist(hit);
       setLoading(false);
@@ -105,7 +108,7 @@ export function ArtistPage({ browseId }: { browseId: string }) {
   const leadTrack = topSongs[0];
 
   return (
-    <div className="pb-6">
+    <DataReveal fadeIn={!wasCachedRef.current} className="pb-6">
       <DetailHero
         mode="banner"
         bleedBottom
@@ -248,6 +251,6 @@ export function ArtistPage({ browseId }: { browseId: string }) {
           subscribers={artist.subscribers}
         />
       </div>
-    </div>
+    </DataReveal>
   );
 }

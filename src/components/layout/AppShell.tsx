@@ -1,5 +1,5 @@
 import { AnimatePresence, m } from "motion/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Sidebar } from "@/components/layout/Sidebar";
 import { SidePanel } from "@/components/layout/SidePanel";
@@ -51,8 +51,9 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [focusMode, exitFocusMode, queueOpen, closeQueue, mobileNavOpen, closeMobileNav]);
 
-  // Reset scroll ONLY when switching between different browse pages (never when toggling Player).
-  useEffect(() => {
+  // Reset scroll synchronously before paint when switching browse pages so the
+  // incoming page never flashes 1 frame at the previous page's scroll offset.
+  useLayoutEffect(() => {
     if (prevRouteKeyRef.current !== routeKey) {
       prevRouteKeyRef.current = routeKey;
       if (scrollViewportRef.current) {
@@ -81,10 +82,10 @@ export function AppShell({
               <ScrollArea viewportRef={scrollViewportRef} className="h-full w-full">
                 <m.div
                   key={routeKey}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  initial={{ y: 5 }}
+                  animate={{ y: 0 }}
                   transition={{ duration: DURATION_VIEW, ease: EASE_ENTER }}
-                  className="min-h-full min-w-0 pb-10 will-change-transform"
+                  className="min-h-full min-w-0 pb-10"
                 >
                   {children}
                 </m.div>
