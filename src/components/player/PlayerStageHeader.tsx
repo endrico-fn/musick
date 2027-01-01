@@ -5,6 +5,7 @@ import type { Track } from "@/api/types";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
 import { DEFAULT_TRANSLATE_LANG, getLanguageOption, isSameLanguage } from "@/lib/languages";
+import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import type { AlbumTrackPosition } from "@/lib/use-album-track-position";
 import { usePlaybackStore } from "@/stores/playback";
 import { useSettingsStore } from "@/stores/settings";
@@ -12,9 +13,6 @@ import { useUiStore } from "@/stores/ui";
 
 import { LyricsTranslateControl } from "./LyricsTranslateControl";
 import { StageOptionsMenu } from "./StageOptionsMenu";
-
-const HEADER_EASE = [0.22, 1, 0.36, 1] as const;
-const COLLAPSE_EASE = [0.4, 0, 0.2, 1] as const;
 
 function formatAlbumPosition({ index, total }: AlbumTrackPosition): string {
   const padLen = Math.max(2, String(total).length);
@@ -166,8 +164,8 @@ export function PlayerStageHeader({
             <m.span
               key={`${albumPosition.index}/${albumPosition.total}`}
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: { duration: 0.2, ease: HEADER_EASE } }}
-              exit={{ opacity: 0, transition: { duration: 0.12, ease: HEADER_EASE } }}
+              animate={{ opacity: 1, transition: { duration: 0.2, ease: EASE_ENTER } }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_EXIT } }}
               title={`Track ${albumPosition.index} of ${albumPosition.total} on this album`}
               className="shrink-0 font-mono text-meta font-medium tabular-nums tracking-wider text-text-secondary"
             >
@@ -214,7 +212,7 @@ export function PlayerStageHeader({
                     aria-label={tab.aria}
                     aria-pressed={active}
                     className={cn(
-                      "relative z-10 inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-sm transition-colors duration-fast",
+                      "relative z-10 inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-sm transition-[color,transform] duration-fast ease-utilitarian active:scale-90",
                       active ? "text-accent-fg" : "text-text-secondary hover:text-text-primary",
                     )}
                   >
@@ -238,9 +236,9 @@ export function PlayerStageHeader({
                 opacity: 1,
                 marginLeft: 0,
                 transition: {
-                  width: { duration: 0.28, ease: HEADER_EASE },
-                  marginLeft: { duration: 0.28, ease: HEADER_EASE },
-                  opacity: { duration: 0.2, delay: 0.08, ease: HEADER_EASE },
+                  width: { duration: 0.22, ease: EASE_ENTER },
+                  marginLeft: { duration: 0.22, ease: EASE_ENTER },
+                  opacity: { duration: 0.16, delay: 0.05, ease: EASE_ENTER },
                 },
               }}
               exit={{
@@ -248,9 +246,9 @@ export function PlayerStageHeader({
                 opacity: 0,
                 marginLeft: -6,
                 transition: {
-                  width: { duration: 0.24, ease: COLLAPSE_EASE },
-                  marginLeft: { duration: 0.24, ease: COLLAPSE_EASE },
-                  opacity: { duration: 0.12, ease: COLLAPSE_EASE },
+                  width: { duration: 0.18, ease: EASE_EXIT },
+                  marginLeft: { duration: 0.18, ease: EASE_EXIT },
+                  opacity: { duration: 0.1, ease: EASE_EXIT },
                 },
               }}
               className="flex shrink-0 justify-end overflow-hidden"
@@ -278,7 +276,7 @@ export function PlayerStageHeader({
             onClick={toggleFocusMode}
             aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
             className={cn(
-              "hidden h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-md border transition-colors duration-fast @2xl:inline-flex",
+              "hidden h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-md border transition-[color,background-color,border-color,transform] duration-fast ease-utilitarian active:scale-95 @2xl:inline-flex",
               focusMode
                 ? "border-border-strong bg-bg-active text-text-primary"
                 : "border-transparent text-text-secondary hover:bg-bg-hover/80 hover:text-text-primary",

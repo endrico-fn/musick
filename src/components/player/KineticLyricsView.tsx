@@ -118,6 +118,7 @@ export function KineticLyricsView({
     const applyClockFrame = (tSec: number) => {
       const idx = findActiveStanza(stanzas, tSec);
       if (idx !== activeStanzaIdx) {
+        const prevIdx = activeStanzaIdx;
         activeStanzaIdx = idx;
         if (idx === -1) {
           showWaiting();
@@ -131,7 +132,7 @@ export function KineticLyricsView({
             const reduced =
               typeof window !== "undefined" &&
               window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-            if (!reduced && typeof blockEl.animate === "function") {
+            if (prevIdx >= 0 && !reduced && typeof blockEl.animate === "function") {
               blockEl.animate(
                 [
                   { opacity: 0, transform: "translate3d(0, 6px, 0)" },
