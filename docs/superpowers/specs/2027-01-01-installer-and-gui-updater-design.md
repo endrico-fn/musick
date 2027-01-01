@@ -2,7 +2,7 @@
 
 **Date:** 2027-01-01  
 **Project:** `musick` (`endrico-fn/musick`)  
-**Status:** Draft — awaiting approval
+**Status:** Approved
 
 ## Intent & Why
 
