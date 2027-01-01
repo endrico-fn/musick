@@ -4,12 +4,11 @@ import { useMemo } from "react";
 import { api } from "@/api/commands";
 import { LyricsSkeleton } from "@/components/primitives/Skeleton";
 import { DEFAULT_TRANSLATE_LANG, getLanguageOption, isSameLanguage } from "@/lib/languages";
+import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { usePlaybackStore } from "@/stores/playback";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
-
-import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 
 import { KineticLyricsView } from "./KineticLyricsView";
 import { ScriptLyricsView } from "./ScriptLyricsView";
