@@ -14,66 +14,23 @@ fn sample_info(version: &str) -> UpdateInfo {
 
 #[test]
 fn detect_install_mode_respects_platform_packaging_and_pubkey() {
+    use UpdateInstallMode::{Manual, PackageManager, SelfUpdate};
+    let mode = |dbg, key, img, p, os| detect_install_mode(dbg, key, img, Some(Path::new(p)), os);
     assert_eq!(
-        detect_install_mode(
-            false,
-            true,
-            true,
-            Some(Path::new("/tmp/a.AppImage")),
-            "linux"
-        ),
-        UpdateInstallMode::SelfUpdate
+        mode(false, true, true, "/tmp/a.AppImage", "linux"),
+        SelfUpdate
     );
     assert_eq!(
-        detect_install_mode(
-            false,
-            true,
-            false,
-            Some(Path::new("/usr/bin/musick")),
-            "linux"
-        ),
-        UpdateInstallMode::PackageManager
+        mode(false, true, false, "/usr/bin/musick", "linux"),
+        PackageManager
     );
+    assert_eq!(mode(false, false, true, "/tmp/a.AppImage", "linux"), Manual);
     assert_eq!(
-        detect_install_mode(
-            false,
-            false,
-            true,
-            Some(Path::new("/tmp/a.AppImage")),
-            "linux"
-        ),
-        UpdateInstallMode::Manual
+        mode(false, true, false, "C:\\musick.exe", "windows"),
+        SelfUpdate
     );
-    assert_eq!(
-        detect_install_mode(
-            false,
-            true,
-            false,
-            Some(Path::new("C:\\musick.exe")),
-            "windows"
-        ),
-        UpdateInstallMode::SelfUpdate
-    );
-    assert_eq!(
-        detect_install_mode(
-            true,
-            true,
-            true,
-            Some(Path::new("/tmp/a.AppImage")),
-            "linux"
-        ),
-        UpdateInstallMode::Manual
-    );
-    assert_eq!(
-        detect_install_mode(
-            true,
-            true,
-            false,
-            Some(Path::new("C:\\musick.exe")),
-            "windows"
-        ),
-        UpdateInstallMode::Manual
-    );
+    assert_eq!(mode(true, true, true, "/tmp/a.AppImage", "linux"), Manual);
+    assert_eq!(mode(true, true, false, "C:\\musick.exe", "windows"), Manual);
 }
 
 #[test]
@@ -281,6 +238,30 @@ fn status_after_skip_rollback_avoids_stuck_in_flight_states() {
     );
     assert_eq!(
         status_after_skip_rollback(UpdateStatus::ReadyToInstall { info: info.clone() }),
-        UpdateStatus::ReadyToInstall { info }
+        UpdateStatus::ReadyToInstall { info: info.clone() }
     );
+    assert!(!should_restore_pending_on_skip_rollback(
+        &UpdateStatus::Idle
+    ));
+    assert!(!should_restore_pending_on_skip_rollback(
+        &UpdateStatus::Checking
+    ));
+    assert!(should_restore_pending_on_skip_rollback(
+        &UpdateStatus::Available { info: info.clone() }
+    ));
+    assert!(should_restore_pending_on_skip_rollback(
+        &UpdateStatus::ReadyToInstall { info: info.clone() }
+    ));
+    assert!(should_restore_pending_on_skip_rollback(
+        &UpdateStatus::Error {
+            message: "err".to_string(),
+            info: Some(info),
+        }
+    ));
+    assert!(!should_restore_pending_on_skip_rollback(
+        &UpdateStatus::Error {
+            message: "err".to_string(),
+            info: None,
+        }
+    ));
 }

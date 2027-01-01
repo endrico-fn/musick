@@ -13,7 +13,7 @@ pub use super::install::{download_update, install_update_and_restart};
 use super::{
     PendingCheckAction, PendingUpdate, UpdateInstallMode, UpdateSnapshot, UpdateStatus,
     pending_action_after_check, resolve_check_outcome, should_block_check,
-    status_after_skip_rollback,
+    should_restore_pending_on_skip_rollback, status_after_skip_rollback,
 };
 
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(8);
@@ -97,21 +97,17 @@ pub async fn skip_update_version(
     version: String,
 ) -> Result<(), String> {
     let normalized = normalize_skipped_version(Some(&version));
-    let (prev_pending, prev_status, idle_snap) = {
+    // Lock order: state.config before state.updater.inner (no caller holds inner while locking config).
+    let (prev_pending, prev_status, prev_skipped, cfg_save) = {
+        let mut cfg = state.config.write().await;
         let mut inner = state.updater.inner.lock().await;
         if matches!(inner.snapshot.status, UpdateStatus::Installing { .. }) {
             return Err("cannot skip update while installation is in progress".to_string());
         }
         let prev_pending = inner.pending.take();
         let prev_status = std::mem::replace(&mut inner.snapshot.status, UpdateStatus::Idle);
-        (prev_pending, prev_status, inner.snapshot.clone())
-    };
-
-    let (prev_skipped, cfg_save) = {
-        let mut cfg = state.config.write().await;
-        let prev_skipped = cfg.skipped_update_version.clone();
-        cfg.skipped_update_version.clone_from(&normalized);
-        (prev_skipped, cfg.clone())
+        let prev_skipped = std::mem::replace(&mut cfg.skipped_update_version, normalized.clone());
+        (prev_pending, prev_status, prev_skipped, cfg.clone())
     };
 
     let paths = state.paths.clone();
@@ -120,18 +116,21 @@ pub async fn skip_update_version(
         .map_err(|e| format!("config worker error: {e}"))
         .and_then(|res| res.map_err(|e| e.to_string()));
     if let Err(err) = save_res {
-        {
+        let rollback_snap = {
             let mut cfg = state.config.write().await;
             if cfg.skipped_update_version == normalized {
                 cfg.skipped_update_version = prev_skipped;
-            }
-        }
-        let rollback_snap = {
-            let mut inner = state.updater.inner.lock().await;
-            if matches!(inner.snapshot.status, UpdateStatus::Idle) && inner.pending.is_none() {
-                inner.pending = prev_pending;
-                inner.snapshot.status = status_after_skip_rollback(prev_status);
-                Some(inner.snapshot.clone())
+                let mut inner = state.updater.inner.lock().await;
+                if matches!(inner.snapshot.status, UpdateStatus::Idle) && inner.pending.is_none() {
+                    let restored = status_after_skip_rollback(prev_status);
+                    inner.pending = should_restore_pending_on_skip_rollback(&restored)
+                        .then_some(prev_pending)
+                        .flatten();
+                    inner.snapshot.status = restored;
+                    Some(inner.snapshot.clone())
+                } else {
+                    None
+                }
             } else {
                 None
             }
@@ -142,7 +141,14 @@ pub async fn skip_update_version(
         return Err(err);
     }
 
-    events::emit_update_state(app, &idle_snap);
+    let maybe_snap = {
+        let inner = state.updater.inner.lock().await;
+        (matches!(inner.snapshot.status, UpdateStatus::Idle) && inner.pending.is_none())
+            .then(|| inner.snapshot.clone())
+    };
+    if let Some(snap) = maybe_snap {
+        events::emit_update_state(app, &snap);
+    }
     Ok(())
 }
 

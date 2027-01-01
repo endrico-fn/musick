@@ -260,5 +260,14 @@ pub fn status_after_skip_rollback(prev_status: UpdateStatus) -> UpdateStatus {
     }
 }
 
+pub const fn should_restore_pending_on_skip_rollback(restored_status: &UpdateStatus) -> bool {
+    matches!(
+        restored_status,
+        UpdateStatus::Available { .. }
+            | UpdateStatus::ReadyToInstall { .. }
+            | UpdateStatus::Error { info: Some(_), .. }
+    )
+}
+
 #[cfg(test)]
 mod tests;
