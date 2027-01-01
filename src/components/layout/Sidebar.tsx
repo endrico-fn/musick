@@ -13,6 +13,7 @@ import { AnimatePresence, m } from "motion/react";
 import { Button } from "@/components/primitives/Button";
 import { EqualizerBars } from "@/components/primitives/EqualizerBars";
 import { Tooltip } from "@/components/primitives/Tooltip";
+import { SidebarUpdatePill } from "@/components/updater/SidebarUpdatePill";
 import { cn } from "@/lib/cn";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
@@ -163,7 +164,12 @@ export function Sidebar({
         />
 
         {/* Quiet Settings Utility Anchor */}
-        <div className="shrink-0 border-t border-border-subtle/40 px-2 py-2">
+        <div className="shrink-0 space-y-1.5 border-t border-border-subtle/40 px-2 py-2">
+          <SidebarUpdatePill
+            collapsed={isCompact}
+            disabled={controlsDisabled}
+            onOpen={isMobileDrawer ? closeMobileNav : undefined}
+          />
           <SidebarNavItem
             icon={<Settings className="h-4 w-4" strokeWidth={1.6} />}
             label="Settings"

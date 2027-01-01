@@ -7,6 +7,7 @@ import { Button } from "@/components/primitives/Button";
 import { Select } from "@/components/primitives/Select";
 import { SettingsCard, SettingsToggleRow } from "@/components/settings/SettingsSection";
 import { ShortcutsCard } from "@/components/settings/ShortcutsCard";
+import { UpdatesSettingsCard } from "@/components/settings/UpdatesSettingsCard";
 import { browseCache } from "@/lib/browse-cache";
 import { formatBytes } from "@/lib/format";
 import { getLanguageOption, TRANSLATE_LANGUAGES } from "@/lib/languages";
@@ -281,6 +282,7 @@ export function SettingsPage() {
         </div>
       </SettingsCard>
 
+      <UpdatesSettingsCard />
       <ShortcutsCard />
     </div>
   );

@@ -9,6 +9,7 @@ import { PlaylistDialogs } from "@/components/media/PlaylistDialogs";
 import { PlayerBar } from "@/components/player/PlayerBar";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
 import { ToastViewport } from "@/components/primitives/ToastViewport";
+import { UpdateDialog } from "@/components/updater/UpdateDialog";
 import { cn } from "@/lib/cn";
 import { useUiStore } from "@/stores/ui";
 
@@ -141,6 +142,7 @@ export function AppShell({
       <SidePanel />
 
       <PlaylistDialogs />
+      <UpdateDialog />
       <ToastViewport />
     </div>
   );
