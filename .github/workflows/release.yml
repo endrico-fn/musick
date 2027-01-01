@@ -48,6 +48,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Verify version matches release tag
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            node scripts/check-version-sync.mjs --tag "${{ github.ref_name }}"
+          else
+            node scripts/check-version-sync.mjs
+          fi
+
       - name: Verify frontend checks & build
         run: |
           pnpm install --frozen-lockfile

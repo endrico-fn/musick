@@ -7,7 +7,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 
 const INITIAL_SNAPSHOT: UpdateSnapshot = {
-  current_version: "0.2.0",
+  current_version: __APP_VERSION__,
   install_mode: "manual",
   status: { kind: "idle" },
   last_checked_at: null,

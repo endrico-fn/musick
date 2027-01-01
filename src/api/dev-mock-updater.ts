@@ -1,7 +1,7 @@
 import type { UpdateSnapshot } from "./updater-types";
 
 let snapshot: UpdateSnapshot = {
-  current_version: "0.2.0",
+  current_version: __APP_VERSION__,
   install_mode: "manual",
   status: { kind: "idle" },
   last_checked_at: null,
@@ -22,7 +22,7 @@ export function handleDevMockUpdaterCommand(cmd: string, args: Record<string, un
           ? {
               kind: "available",
               info: {
-                current_version: "0.2.0",
+                current_version: __APP_VERSION__,
                 version: "0.3.0",
                 pub_date: checkedAt,
                 notes:
