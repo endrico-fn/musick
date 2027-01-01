@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { api } from "@/api/commands";
 import type { UpdateSnapshot } from "@/api/updater-types";
+import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 
 const INITIAL_SNAPSHOT: UpdateSnapshot = {
@@ -97,6 +98,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     try {
       await api.skipUpdateVersion(version);
       const target = normalizeVersion(version);
+      useSettingsStore.setState((s) => ({
+        config: { ...s.config, skipped_update_version: target || null },
+      }));
       set((s) => {
         const matchesSkipped =
           "info" in s.snapshot.status &&

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/api/commands";
 import type { UpdateInfo, UpdateSnapshot } from "@/api/updater-types";
+import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 import { useUpdaterStore } from "@/stores/updater";
 
@@ -26,11 +27,15 @@ function makeSnapshot(status: UpdateSnapshot["status"]): UpdateSnapshot {
 
 describe("useUpdaterStore", () => {
   const originalPushToast = useUiStore.getState().pushToast;
+  const originalSettingsConfig = useSettingsStore.getState().config;
   let toastSpy: ReturnType<typeof vi.fn<typeof originalPushToast>>;
 
   beforeEach(() => {
     toastSpy = vi.fn<typeof originalPushToast>();
     useUiStore.setState({ pushToast: toastSpy });
+    useSettingsStore.setState({
+      config: { ...originalSettingsConfig, skipped_update_version: null },
+    });
     useUpdaterStore.setState({
       snapshot: {
         current_version: "0.2.0",
@@ -45,6 +50,7 @@ describe("useUpdaterStore", () => {
 
   afterEach(() => {
     useUiStore.setState({ pushToast: originalPushToast });
+    useSettingsStore.setState({ config: originalSettingsConfig });
     vi.restoreAllMocks();
   });
 
@@ -84,7 +90,7 @@ describe("useUpdaterStore", () => {
     expect(useUpdaterStore.getState().snapshot).toEqual(next);
   });
 
-  it("skipVersion calls api.skipUpdateVersion, closes dialog, and emits confirmation toast", async () => {
+  it("skipVersion calls api.skipUpdateVersion, syncs settings, closes dialog, and toasts", async () => {
     const spy = vi.spyOn(api, "skipUpdateVersion").mockResolvedValueOnce(undefined);
     useUpdaterStore.setState({
       dialogOpen: true,
@@ -94,9 +100,28 @@ describe("useUpdaterStore", () => {
     await useUpdaterStore.getState().skipVersion("0.3.0");
 
     expect(spy).toHaveBeenCalledWith("0.3.0");
+    expect(useSettingsStore.getState().config.skipped_update_version).toBe("0.3.0");
     expect(useUpdaterStore.getState().dialogOpen).toBe(false);
     expect(useUpdaterStore.getState().snapshot.status).toEqual({ kind: "idle" });
     expect(toastSpy).toHaveBeenCalledWith("Skipped musick v0.3.0", "info");
+  });
+
+  it("skipVersion normalizes v-prefixed version and keeps settings unchanged on rejection", async () => {
+    vi.spyOn(api, "skipUpdateVersion").mockResolvedValueOnce(undefined);
+    await useUpdaterStore.getState().skipVersion("v0.4.0");
+    expect(useSettingsStore.getState().config.skipped_update_version).toBe("0.4.0");
+
+    vi.spyOn(api, "skipUpdateVersion").mockRejectedValueOnce(new Error("io error"));
+    useUpdaterStore.setState({
+      dialogOpen: true,
+      snapshot: makeSnapshot({ kind: "available", info: makeInfo("0.5.0") }),
+    });
+    await useUpdaterStore.getState().skipVersion("0.5.0");
+
+    expect(useSettingsStore.getState().config.skipped_update_version).toBe("0.4.0");
+    expect(useUpdaterStore.getState().dialogOpen).toBe(true);
+    expect(useUpdaterStore.getState().snapshot.status.kind).toBe("available");
+    expect(toastSpy).toHaveBeenLastCalledWith("Failed to skip update: io error", "error");
   });
 
   it("downloadUpdate and installAndRestart surface error toasts when IPC rejects", async () => {
