@@ -51,10 +51,10 @@
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0"
         ],
+        "desktopTemplate": "linux/musick.desktop",
         "files": {
           "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
-          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
-          "/usr/share/applications/musick.desktop": "linux/musick.desktop"
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml"
         }
       },
       "rpm": {
@@ -62,10 +62,10 @@
           "webkit2gtk4.1",
           "gtk3"
         ],
+        "desktopTemplate": "linux/musick.desktop",
         "files": {
           "/usr/share/icons/hicolor/scalable/apps/musick.svg": "icons/icon.svg",
-          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml",
-          "/usr/share/applications/musick.desktop": "linux/musick.desktop"
+          "/usr/share/metainfo/dev.musick.app.metainfo.xml": "linux/dev.musick.app.metainfo.xml"
         }
       }
     },
