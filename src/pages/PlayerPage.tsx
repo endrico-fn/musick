@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 
 import { ArtworkFrame } from "@/components/media/ArtworkFrame";
@@ -9,7 +9,7 @@ import { PlayerStageControls } from "@/components/player/PlayerStageControls";
 import { PlayerStageHeader } from "@/components/player/PlayerStageHeader";
 import { Button } from "@/components/primitives/Button";
 import { cn } from "@/lib/cn";
-import { DURATION_CONTROL, EASE_ENTER } from "@/lib/motion";
+import { DURATION_CONTROL, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import { useAlbumTrackPosition } from "@/lib/use-album-track-position";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useNavigationStore } from "@/stores/navigation";
@@ -73,32 +73,50 @@ export function PlayerPage() {
                 mobilePane === "stage" ? "flex" : "hidden @2xl:flex",
               )}
             >
-              <m.div
-                key={track.id}
-                initial={{ y: 5 }}
-                animate={{ y: 0 }}
-                transition={{ duration: DURATION_CONTROL, ease: EASE_ENTER }}
-                className="relative aspect-square h-full max-h-[min(55vh,440px)] w-auto max-w-full"
-              >
-                <ArtworkFrame
-                  src={track.thumbnail_url}
-                  alt={track.title}
-                  variant="square"
-                  sizeHint="hero"
-                  sourceKind={track.source_kind}
-                  aspect={track.artwork_aspect}
-                  rounded="md"
-                  className="aspect-square h-full w-full border border-border-subtle/50 shadow-2xl"
-                />
-                {isOffline ? (
-                  <span
-                    title="Available offline"
-                    className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-sm border border-live/40 bg-bg-void/85 px-1.5 py-0.5 font-mono text-meta text-live"
+              <div className="relative aspect-square h-full max-h-[min(55vh,440px)] w-auto max-w-full overflow-hidden rounded-md border border-border-subtle/50 bg-bg-void shadow-2xl">
+                <AnimatePresence initial={false}>
+                  <m.div
+                    key={track.id}
+                    initial={{ opacity: 0, scale: 0.985 }}
+                    animate={{
+                      opacity: 1,
+                      scale: 1,
+                      transition: { duration: DURATION_CONTROL + 0.06, ease: EASE_ENTER },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      transition: { duration: 0.16, ease: EASE_EXIT },
+                    }}
+                    className="absolute inset-0"
                   >
-                    <Check className="h-3 w-3" strokeWidth={2} /> OFFLINE
-                  </span>
-                ) : null}
-              </m.div>
+                    <ArtworkFrame
+                      src={track.thumbnail_url}
+                      alt={track.title}
+                      variant="square"
+                      sizeHint="hero"
+                      sourceKind={track.source_kind}
+                      aspect={track.artwork_aspect}
+                      rounded="md"
+                      className="aspect-square h-full w-full border-0"
+                    />
+                  </m.div>
+                </AnimatePresence>
+                <AnimatePresence>
+                  {isOffline ? (
+                    <m.span
+                      key="offline-badge"
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      transition={{ duration: 0.16, ease: EASE_ENTER }}
+                      title="Available offline"
+                      className="absolute right-2.5 bottom-2.5 z-10 inline-flex items-center gap-1 rounded-sm border border-live/40 bg-bg-void/85 px-1.5 py-0.5 font-mono text-meta text-live"
+                    >
+                      <Check className="h-3 w-3" strokeWidth={2} /> OFFLINE
+                    </m.span>
+                  ) : null}
+                </AnimatePresence>
+              </div>
             </div>
 
             <div

@@ -18,6 +18,7 @@ import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { Spinner } from "@/components/primitives/Spinner";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
+import { DURATION_CONTROL, DURATION_MICRO, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import { openTrackAlbum, openTrackArtist } from "@/lib/track-navigation";
 import { useUiStore } from "@/stores/ui";
 
@@ -30,6 +31,23 @@ interface PlayerStageControlsProps {
   status: PlaybackStatus;
   queue: QueueSnapshot;
   streamInfo: AudioStreamInfo;
+}
+
+function ActiveDot({ visible }: { visible: boolean }) {
+  return (
+    <AnimatePresence>
+      {visible ? (
+        <m.span
+          key="active-dot"
+          initial={{ opacity: 0, scale: 0 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0 }}
+          transition={{ duration: DURATION_MICRO, ease: EASE_ENTER }}
+          className="absolute bottom-0.5 h-1 w-1 rounded-full bg-accent"
+        />
+      ) : null}
+    </AnimatePresence>
+  );
 }
 
 /**
@@ -75,7 +93,13 @@ export function PlayerStageControls({
     <div className="shrink-0 space-y-2.5 pt-2 pb-1">
       {/* Row 1: Single-Line Track Title & Artist (Left) + Signal Badge & Quick Actions (Right) */}
       <div className="flex items-end justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-0.5">
+        <m.div
+          key={track.id}
+          initial={{ opacity: 0.72, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: DURATION_CONTROL + 0.04, ease: EASE_ENTER }}
+          className="min-w-0 flex-1 space-y-0.5"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -109,7 +133,7 @@ export function PlayerStageControls({
               </>
             ) : null}
           </div>
-        </div>
+        </m.div>
 
         <PlayerStageActions track={track} streamInfo={streamInfo} />
       </div>
@@ -131,9 +155,7 @@ export function PlayerStageControls({
               className={cn("relative h-8 w-8 rounded-md", queue.shuffle && "text-text-primary")}
             >
               <Shuffle className="h-3.5 w-3.5" strokeWidth={1.7} />
-              {queue.shuffle ? (
-                <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-accent" />
-              ) : null}
+              <ActiveDot visible={queue.shuffle} />
             </Button>
           </Tooltip>
 
@@ -206,29 +228,41 @@ export function PlayerStageControls({
               ) : (
                 <Repeat className="h-3.5 w-3.5" strokeWidth={1.7} />
               )}
-              {queue.repeat !== "off" ? (
-                <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-accent" />
-              ) : null}
+              <ActiveDot visible={queue.repeat !== "off"} />
             </Button>
           </Tooltip>
 
-          {upNextTrack && nextIdx !== null ? (
-            <Tooltip label={`Play next: ${upNextTrack.title} · ${upNextTrack.artist}`}>
-              <button
-                type="button"
-                onClick={() => void api.jumpQueueIndex(nextIdx)}
-                className="group ml-2 hidden min-w-0 max-w-xs cursor-pointer items-center gap-1 border-l border-border-subtle/50 pl-3 text-left transition-colors duration-fast lg:inline-flex"
+          <AnimatePresence mode="wait" initial={false}>
+            {upNextTrack && nextIdx !== null ? (
+              <m.div
+                key={upNextTrack.id}
+                initial={{ opacity: 0, x: -4 }}
+                animate={{
+                  opacity: 1,
+                  x: 0,
+                  transition: { duration: DURATION_CONTROL, ease: EASE_ENTER },
+                }}
+                exit={{ opacity: 0, transition: { duration: DURATION_MICRO, ease: EASE_EXIT } }}
+                className="hidden min-w-0 max-w-xs lg:flex"
               >
-                <span className="truncate text-meta text-text-muted group-hover:text-text-primary">
-                  {upNextTrack.title}
-                </span>
-                <ChevronRight
-                  className="h-3 w-3 shrink-0 text-text-muted/70 transition-transform duration-fast group-hover:translate-x-0.5 group-hover:text-text-primary"
-                  strokeWidth={1.7}
-                />
-              </button>
-            </Tooltip>
-          ) : null}
+                <Tooltip label={`Play next: ${upNextTrack.title} · ${upNextTrack.artist}`}>
+                  <button
+                    type="button"
+                    onClick={() => void api.jumpQueueIndex(nextIdx)}
+                    className="group ml-2 inline-flex min-w-0 cursor-pointer items-center gap-1 border-l border-border-subtle/50 pl-3 text-left transition-colors duration-fast"
+                  >
+                    <span className="truncate text-meta text-text-muted group-hover:text-text-primary">
+                      {upNextTrack.title}
+                    </span>
+                    <ChevronRight
+                      className="h-3 w-3 shrink-0 text-text-muted/70 transition-transform duration-fast group-hover:translate-x-0.5 group-hover:text-text-primary"
+                      strokeWidth={1.7}
+                    />
+                  </button>
+                </Tooltip>
+              </m.div>
+            ) : null}
+          </AnimatePresence>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

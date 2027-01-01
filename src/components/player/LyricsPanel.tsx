@@ -98,14 +98,14 @@ export function LyricsPanel() {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-clip">
-      <AnimatePresence mode="wait" initial={false}>
+    <div className="relative h-full w-full overflow-clip">
+      <AnimatePresence initial={false}>
         <m.div
           key={viewKey}
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 5 }}
           animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: EASE_ENTER } }}
-          exit={{ opacity: 0, y: -3, transition: { duration: 0.1, ease: EASE_EXIT } }}
-          className="flex min-h-0 flex-1 flex-col overflow-clip"
+          exit={{ opacity: 0, y: -4, transition: { duration: 0.16, ease: EASE_EXIT } }}
+          className="absolute inset-0 flex min-h-0 flex-col overflow-clip"
         >
           {content}
         </m.div>
