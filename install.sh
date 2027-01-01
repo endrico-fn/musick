@@ -12,6 +12,8 @@ TARGET_VERSION="${MUSICK_VERSION:-}"
 TMP_DIR=""
 TMP_APPIMAGE=""
 DL_PID=""
+DL_PIDS=""
+MIN_PARALLEL_BYTES=4194304
 
 strip_trailing_slash() {
   val="$1"
@@ -127,6 +129,15 @@ cleanup() {
     wait "$DL_PID" 2>/dev/null || true
     DL_PID=""
   fi
+  if [ -n "${DL_PIDS:-}" ]; then
+    for pid in $DL_PIDS; do
+      kill "$pid" 2>/dev/null || true
+    done
+    for pid in $DL_PIDS; do
+      wait "$pid" 2>/dev/null || true
+    done
+    DL_PIDS=""
+  fi
   if [ -n "${TMP_APPIMAGE:-}" ] && [ -e "$TMP_APPIMAGE" ]; then
     rm -f "$TMP_APPIMAGE" || true
   fi
@@ -160,8 +171,9 @@ Environment overrides:
   MUSICK_BIN_DIR    Override CLI symlink directory (default: $HOME/.local/bin)
   MUSICK_VERSION    Override release tag to install
   MUSICK_API_BASE   Override GitHub API base URL (default: https://api.github.com)
-  MUSICK_RAW_BASE   Override raw GitHub base URL (default: https://raw.githubusercontent.com)
-  NO_COLOR          Disable ANSI color output when non-empty
+  MUSICK_RAW_BASE      Override raw GitHub base URL (default: https://raw.githubusercontent.com)
+  MUSICK_DOWNLOAD_JOBS Parallel HTTP Range connections for large downloads (default: 6; 1 disables)
+  NO_COLOR             Disable ANSI color output when non-empty
 EOF
 }
 
@@ -392,6 +404,161 @@ render_progress_bar() {
   printf '%s %3d%%  %s / %s  %s   ' "$C_RESET" "$pct" "$cur_str" "$tot_str" "$rate_str"
 }
 
+parallel_parts_bytes() {
+  parts_dir="$1"
+  total_bytes=0
+  for part_file in "$parts_dir"/part.*; do
+    if [ -f "$part_file" ]; then
+      sz="$(file_size_bytes "$part_file")"
+      total_bytes=$((total_bytes + sz))
+    fi
+  done
+  printf '%s' "$total_bytes"
+}
+
+download_appimage_parallel() {
+  url="$1"
+  dest="$2"
+  expected_bytes="$3"
+  sleep_step="$4"
+  jobs="${MUSICK_DOWNLOAD_JOBS:-6}"
+
+  case "$jobs" in
+    ''|*[!0-9]*) jobs=6 ;;
+  esac
+  if [ "$DOWNLOADER" != "curl" ] || [ "$jobs" -le 1 ] || [ "$expected_bytes" -lt "$MIN_PARALLEL_BYTES" ]; then
+    return 1
+  fi
+  if [ "$jobs" -gt 16 ]; then
+    jobs=16
+  fi
+
+  headers="$TMP_DIR/dl.headers"
+  eff_url="$(curl -fsSLI -H "User-Agent: $USER_AGENT" -D "$headers" -o /dev/null -w '%{url_effective}' "$url" 2>/dev/null || printf '')"
+  if [ -z "$eff_url" ] || [ ! -s "$headers" ]; then
+    return 1
+  fi
+  if ! awk 'tolower($0) ~ /^accept-ranges:[[:space:]]*bytes/ { found=1 } END { exit(found ? 0 : 1) }' "$headers"; then
+    return 1
+  fi
+  hdr_len="$(awk 'tolower($1)=="content-length:" { gsub("\r","",$2); val=$2 } END { print val }' "$headers")"
+  case "$hdr_len" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$hdr_len" -ne "$expected_bytes" ]; then
+    return 1
+  fi
+
+  parts_dir="$TMP_DIR/parts"
+  rm -rf "$parts_dir"
+  mkdir -p "$parts_dir"
+
+  chunk=$(((expected_bytes + jobs - 1) / jobs))
+  start_ts="$(date +%s 2>/dev/null || printf '0')"
+  DL_PIDS=""
+  idx=0
+  count=0
+
+  while [ "$idx" -lt "$jobs" ]; do
+    r_start=$((idx * chunk))
+    r_end=$((r_start + chunk - 1))
+    if [ "$r_end" -ge "$expected_bytes" ]; then
+      r_end=$((expected_bytes - 1))
+    fi
+    if [ "$r_start" -le "$r_end" ]; then
+      part_file="$parts_dir/part.$(printf '%02d' "$idx")"
+      curl -fsSL --retry 2 --retry-delay 1 -H "User-Agent: $USER_AGENT" -r "${r_start}-${r_end}" -o "$part_file" "$eff_url" 2>/dev/null &
+      DL_PIDS="$DL_PIDS $!"
+      count=$((count + 1))
+    fi
+    idx=$((idx + 1))
+  done
+
+  if [ "$count" -le 0 ]; then
+    rm -rf "$parts_dir"
+    return 1
+  fi
+
+  while :; do
+    alive=0
+    for pid in $DL_PIDS; do
+      if kill -0 "$pid" 2>/dev/null; then
+        alive=1
+        break
+      fi
+    done
+    if [ "$alive" -eq 0 ]; then
+      break
+    fi
+    if [ "$IS_TTY" -eq 1 ]; then
+      cur_bytes="$(parallel_parts_bytes "$parts_dir")"
+      now_ts="$(date +%s 2>/dev/null || printf '0')"
+      render_progress_bar "$cur_bytes" "$expected_bytes" "$start_ts" "$now_ts"
+    fi
+    sleep "$sleep_step" 2>/dev/null || sleep 1
+  done
+
+  failed=0
+  for pid in $DL_PIDS; do
+    if ! wait "$pid"; then
+      failed=1
+    fi
+  done
+  DL_PIDS=""
+
+  if [ "$failed" -ne 0 ]; then
+    if [ "$IS_TTY" -eq 1 ]; then
+      printf '\n'
+    fi
+    rm -rf "$parts_dir"
+    return 1
+  fi
+
+  idx=0
+  while [ "$idx" -lt "$count" ]; do
+    r_start=$((idx * chunk))
+    r_end=$((r_start + chunk - 1))
+    if [ "$r_end" -ge "$expected_bytes" ]; then
+      r_end=$((expected_bytes - 1))
+    fi
+    want_sz=$((r_end - r_start + 1))
+    part_file="$parts_dir/part.$(printf '%02d' "$idx")"
+    got_sz="$(file_size_bytes "$part_file")"
+    if [ "$got_sz" -ne "$want_sz" ]; then
+      if [ "$IS_TTY" -eq 1 ]; then
+        printf '\n'
+      fi
+      rm -rf "$parts_dir"
+      return 1
+    fi
+    idx=$((idx + 1))
+  done
+
+  : >"$dest"
+  idx=0
+  while [ "$idx" -lt "$count" ]; do
+    cat "$parts_dir/part.$(printf '%02d' "$idx")" >>"$dest"
+    idx=$((idx + 1))
+  done
+  rm -rf "$parts_dir"
+
+  final_bytes="$(file_size_bytes "$dest")"
+  if [ "$final_bytes" -ne "$expected_bytes" ]; then
+    rm -f "$dest" || true
+    if [ "$IS_TTY" -eq 1 ]; then
+      printf '\n'
+    fi
+    return 1
+  fi
+
+  if [ "$IS_TTY" -eq 1 ]; then
+    now_ts="$(date +%s 2>/dev/null || printf '0')"
+    render_progress_bar "$expected_bytes" "$expected_bytes" "$start_ts" "$now_ts"
+    printf '\n'
+  fi
+  return 0
+}
+
 download_appimage_with_progress() {
   url="$1"
   dest="$2"
@@ -399,6 +566,10 @@ download_appimage_with_progress() {
   dl_err="$TMP_DIR/dl.err"
   sleep_step="$(probe_sleep_step)"
   attempt=1
+
+  if download_appimage_parallel "$url" "$dest" "$expected_bytes" "$sleep_step"; then
+    return 0
+  fi
 
   while [ "$attempt" -le 3 ]; do
     : >"$dl_err"
