@@ -16,7 +16,7 @@ No account walls, no cookies, no algorithmic clutter, no forced loudness DSP. Ju
 
 ### Linux (Universal, zero `sudo`)
 
-Installs the AppImage to `~/.local/share/musick/app/`, links `~/.local/bin/musick`, adds app menu integration with icons, verifies SHA-256, and supports 1-click GUI auto-updates:
+Installs the AppImage to `~/.local/share/musick/app/`, links `~/.local/bin/musick`, adds app menu integration with icons, verifies SHA-256, and supports 1-click GUI auto-updates (on signed releases):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/endrico-fn/musick/main/install.sh | sh

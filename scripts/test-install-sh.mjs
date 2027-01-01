@@ -517,4 +517,30 @@ describe("install.sh end-to-end", () => {
     assert.equal(fs.readlinkSync(paths.binLink), otherBin);
     assert.equal(fs.existsSync(paths.appImage), false);
   });
+
+  test("11. --uninstall --purge --yes with XDG_CONFIG_HOME=/ aborts without deleting managed files", async () => {
+    setDefaultRoutes();
+    const caseDir = path.join(tempRoot, "case 11 invalid xdg purge");
+    const { env, paths } = makeEnv(caseDir, baseUrl, baseUrl);
+
+    const installRes = await runInstaller([], env);
+    assert.equal(installRes.status, 0, `stderr:\n${installRes.stderr}`);
+
+    const purgeEnv = { ...env, XDG_CONFIG_HOME: "/" };
+    const purgeRes = await runInstaller(["--uninstall", "--purge", "--yes"], purgeEnv);
+    assert.notEqual(purgeRes.status, 0, "Invalid XDG_CONFIG_HOME=/ must fail with non-zero exit");
+    assert.match(
+      purgeRes.stderr,
+      /invalid XDG base path/i,
+      `Expected invalid XDG base path error, got:\n${purgeRes.stderr}`,
+    );
+
+    assert.equal(fs.existsSync(paths.appImage), true);
+    assert.deepEqual(fs.readFileSync(paths.appImage), V030_PAYLOAD);
+    assert.equal(fs.lstatSync(paths.binLink).isSymbolicLink(), true);
+    assert.equal(fs.readlinkSync(paths.binLink), paths.appImage);
+    assert.equal(fs.existsSync(paths.desktopFile), true);
+    assert.equal(fs.existsSync(paths.iconSvg), true);
+    assert.equal(fs.existsSync(paths.iconPng), true);
+  });
 });

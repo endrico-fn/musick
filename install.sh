@@ -713,6 +713,14 @@ remove_managed_desktop_file() {
 }
 
 do_uninstall() {
+  if [ "$PURGE" -eq 1 ]; then
+    for base in "$DATA_HOME" "$CONFIG_HOME" "$CACHE_HOME" "$STATE_HOME"; do
+      if [ -z "$base" ] || [ "$base" = "/" ]; then
+        die "Refusing to purge invalid XDG base path: '$base'"
+      fi
+    done
+  fi
+
   if [ "$PURGE" -eq 1 ] && [ "$ASSUME_YES" -ne 1 ]; then
     if [ ! -t 0 ]; then
       die "Refusing to purge without confirmation on a non-interactive shell. Re-run with --yes."
@@ -752,12 +760,6 @@ do_uninstall() {
   refresh_desktop_caches
 
   if [ "$PURGE" -eq 1 ]; then
-    for base in "$DATA_HOME" "$CONFIG_HOME" "$CACHE_HOME" "$STATE_HOME"; do
-      if [ -z "$base" ] || [ "$base" = "/" ]; then
-        die "Refusing to purge invalid XDG base path: '$base'"
-      fi
-    done
-
     for dir in \
       "$DATA_HOME/musick" \
       "$CONFIG_HOME/musick" \
