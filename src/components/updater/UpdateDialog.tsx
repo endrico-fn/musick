@@ -175,9 +175,14 @@ export function UpdateDialog() {
                 </Button>
                 <Button
                   variant="primary"
-                  onClick={() =>
-                    void (installMode === "self_update" ? downloadUpdate() : checkForUpdates(true))
-                  }
+                  onClick={() => {
+                    if (installMode === "self_update") {
+                      void downloadUpdate();
+                      return;
+                    }
+                    closeDialog();
+                    void checkForUpdates(true);
+                  }}
                 >
                   Retry
                 </Button>

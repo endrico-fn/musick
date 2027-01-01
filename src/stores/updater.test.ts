@@ -80,6 +80,28 @@ describe("useUpdaterStore", () => {
     expect(useUpdaterStore.getState().snapshot.status.kind).toBe("available");
   });
 
+  it("resets dialogOpen when active update info clears so future available snapshots toast", () => {
+    const inactiveStatuses: UpdateSnapshot["status"][] = [
+      { kind: "idle" },
+      { kind: "checking" },
+      { kind: "up_to_date", checked_at: "2027-01-01T00:05:00Z" },
+      { kind: "error", message: "network error", info: null },
+    ];
+
+    for (const status of inactiveStatuses) {
+      useUpdaterStore.setState({ dialogOpen: true, toastedVersion: null });
+      useUpdaterStore.getState().applySnapshot(makeSnapshot(status));
+      expect(useUpdaterStore.getState().dialogOpen).toBe(false);
+    }
+
+    useUpdaterStore
+      .getState()
+      .applySnapshot(makeSnapshot({ kind: "available", info: makeInfo("0.3.0") }));
+    expect(useUpdaterStore.getState().dialogOpen).toBe(false);
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenLastCalledWith("musick v0.3.0 is available", "info");
+  });
+
   it("checkForUpdates(true) calls api.checkForUpdates(true) and updates snapshot", async () => {
     const next = makeSnapshot({ kind: "available", info: makeInfo("0.3.0") });
     const spy = vi.spyOn(api, "checkForUpdates").mockResolvedValueOnce(next);

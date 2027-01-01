@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { api } from "@/api/commands";
 import type { UpdateSnapshot } from "@/api/updater-types";
+import { getActiveUpdateInfo } from "@/lib/updater-format";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 
@@ -52,6 +53,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
 
   applySnapshot: (snapshot) => {
     const { dialogOpen, toastedVersion } = get();
+    const hasActiveInfo = getActiveUpdateInfo(snapshot.status) !== null;
     const shouldToast =
       snapshot.status.kind === "available" &&
       !dialogOpen &&
@@ -64,7 +66,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
       return;
     }
 
-    set({ snapshot });
+    set({ snapshot, dialogOpen: hasActiveInfo ? dialogOpen : false });
   },
 
   checkForUpdates: async (manual) => {
