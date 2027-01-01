@@ -11,6 +11,8 @@ import { EmptyState, MediaGrid, TrackTableHeader } from "@/components/media/Medi
 import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
 import { Input } from "@/components/primitives/Input";
+import { DataReveal } from "@/components/primitives/PageReveal";
+import { SlidingPillTabs } from "@/components/primitives/SlidingPillTabs";
 import { formatTrackCount } from "@/lib/format";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useLibraryStore } from "@/stores/library";
@@ -118,22 +120,13 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {LIBRARY_TABS.map((t) => (
-            <Button
-              key={t.id}
-              variant="pill"
-              size="sm"
-              active={tab === t.id}
-              onClick={() => navigate({ page: "library", tab: t.id })}
-            >
-              <span>{t.label}</span>
-              {tabCounts[t.id] > 0 ? (
-                <span className="font-mono text-meta opacity-70">{tabCounts[t.id]}</span>
-              ) : null}
-            </Button>
-          ))}
-        </div>
+        <SlidingPillTabs
+          items={LIBRARY_TABS.map((t) => ({ id: t.id, label: t.label, count: tabCounts[t.id] }))}
+          value={tab}
+          onChange={(nextTab) => navigate({ page: "library", tab: nextTab })}
+          layoutId="library-tabs"
+          ariaLabel="Library sections"
+        />
         <div className="w-56">
           <Input
             value={filterText}
@@ -144,8 +137,9 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
         </div>
       </div>
 
-      {tab === "playlists" ? (
-        <div className="space-y-5">
+      <DataReveal key={tab}>
+        {tab === "playlists" ? (
+          <div className="space-y-5">
           {!q ? (
             <div className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle/80 bg-bg-surface/65 p-4 transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated/80">
               <button
@@ -271,6 +265,7 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
           </div>
         )
       ) : null}
+      </DataReveal>
     </div>
   );
 }

@@ -106,7 +106,7 @@ export function MediaShelf({
           disabled={!canLeft}
           onClick={() => scrollShelf(-1)}
           aria-label="Scroll shelf left"
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-bg-surface/80 text-text-secondary transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated hover:text-text-primary disabled:cursor-default disabled:opacity-30"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-bg-surface/80 text-text-secondary transition-[color,background-color,border-color,transform] duration-fast ease-utilitarian hover:border-border-strong hover:bg-bg-elevated hover:text-text-primary active:scale-95 disabled:cursor-default disabled:opacity-30"
         >
           <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
         </button>
@@ -115,7 +115,7 @@ export function MediaShelf({
           disabled={!canRight}
           onClick={() => scrollShelf(1)}
           aria-label="Scroll shelf right"
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-bg-surface/80 text-text-secondary transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated hover:text-text-primary disabled:cursor-default disabled:opacity-30"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-bg-surface/80 text-text-secondary transition-[color,background-color,border-color,transform] duration-fast ease-utilitarian hover:border-border-strong hover:bg-bg-elevated hover:text-text-primary active:scale-95 disabled:cursor-default disabled:opacity-30"
         >
           <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />
         </button>

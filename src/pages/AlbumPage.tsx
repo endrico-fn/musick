@@ -10,6 +10,7 @@ import { DetailPageSkeleton, EmptyState } from "@/components/media/MediaSections
 import { TrackRow } from "@/components/media/TrackRow";
 import { Button } from "@/components/primitives/Button";
 import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
+import { DataReveal } from "@/components/primitives/PageReveal";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { browseCache } from "@/lib/browse-cache";
 import { cn } from "@/lib/cn";
@@ -30,6 +31,7 @@ export function AlbumPage({ browseId }: { browseId: string }) {
   const downloadTracks = useDownloadsStore((s) => s.downloadTracks);
 
   const cached = browseCache.getAlbum(browseId);
+  const wasCachedRef = useRef(Boolean(cached));
   const [album, setAlbum] = useState<AlbumDetail | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const showSkeleton = useDelayedFlag(loading && !album, 110);
@@ -38,6 +40,7 @@ export function AlbumPage({ browseId }: { browseId: string }) {
   const loadAlbum = useCallback(async () => {
     const seq = ++reqSeqRef.current;
     const hit = browseCache.getAlbum(browseId);
+    wasCachedRef.current = Boolean(hit);
     if (hit) {
       setAlbum(hit);
       setLoading(false);
@@ -91,7 +94,10 @@ export function AlbumPage({ browseId }: { browseId: string }) {
   const leadTrack = album.tracks[0];
 
   return (
-    <div className="ambient-backdrop min-h-full px-4 py-7 sm:px-6 lg:px-8">
+    <DataReveal
+      fadeIn={!wasCachedRef.current}
+      className="ambient-backdrop min-h-full px-4 py-7 sm:px-6 lg:px-8"
+    >
       <div className="space-y-9">
         {/* Balanced Editorial Split-Stage: Sticky Artwork + Borderless Tracklist */}
         <div className="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(232px,264px)_minmax(0,1fr)] @3xl:items-start @3xl:gap-10">
@@ -278,6 +284,6 @@ export function AlbumPage({ browseId }: { browseId: string }) {
         {/* Other Versions (Deluxe, Explicit/Clean, Remasters) */}
         <AlbumOtherVersions versions={otherVersions} parentExplicit={Boolean(album.explicit)} />
       </div>
-    </div>
+    </DataReveal>
   );
 }

@@ -11,6 +11,7 @@ import { MediaCard } from "@/components/media/MediaCard";
 import { EmptyState, MediaShelf, SectionHeader } from "@/components/media/MediaSections";
 import { RemotePlaylistCard } from "@/components/media/RemotePlaylistCard";
 import { Button } from "@/components/primitives/Button";
+import { DataReveal } from "@/components/primitives/PageReveal";
 import { HomeFeedSkeleton } from "@/components/primitives/Skeleton";
 import { browseCache } from "@/lib/browse-cache";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
@@ -64,6 +65,7 @@ export function HomePage() {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const initialCache = browseCache.getHome();
+  const hadInitialCacheRef = useRef(Boolean(initialCache));
   const [feed, setFeed] = useState<HomeFeed | null>(initialCache);
   const [loading, setLoading] = useState(!initialCache);
   const showSkeleton = useDelayedFlag(loading && !feed, 110);
@@ -161,7 +163,7 @@ export function HomePage() {
                 key={chip.title}
                 type="button"
                 onClick={() => navigate({ page: "search", query: chip.query, filter: "playlists" })}
-                className="shrink-0 cursor-pointer rounded-sm border border-border-subtle bg-bg-surface px-2.5 py-1 font-mono text-meta text-text-secondary transition-colors duration-fast hover:border-border-strong hover:bg-bg-active hover:text-text-primary"
+                className="shrink-0 cursor-pointer rounded-sm border border-border-subtle bg-bg-surface px-2.5 py-1 font-mono text-meta text-text-secondary transition-[color,background-color,border-color,transform] duration-fast ease-utilitarian hover:border-border-strong hover:bg-bg-active hover:text-text-primary active:scale-[0.97]"
               >
                 {chip.title}
               </button>
@@ -208,11 +210,13 @@ export function HomePage() {
             <div className="min-h-64" />
           )
         ) : trendingTracks.length > 0 ? (
-          <HomeTrendingGrid
-            tracks={trendingTracks}
-            activeTrackId={activeTrackId}
-            onPlayTrack={(idx) => void api.playTracks(topTracks, idx, false, "Top Charts")}
-          />
+          <DataReveal fadeIn={!hadInitialCacheRef.current}>
+            <HomeTrendingGrid
+              tracks={trendingTracks}
+              activeTrackId={activeTrackId}
+              onPlayTrack={(idx) => void api.playTracks(topTracks, idx, false, "Top Charts")}
+            />
+          </DataReveal>
         ) : (
           <EmptyState
             title="Global Feed Unavailable"
@@ -254,7 +258,7 @@ export function HomePage() {
                 key={mood.title}
                 type="button"
                 onClick={() => navigate({ page: "search", query: mood.query, filter: "playlists" })}
-                className="group relative flex h-10 cursor-pointer items-center overflow-hidden rounded-sm border border-border-subtle/80 bg-bg-surface px-3 text-left text-meta font-medium text-text-secondary transition-colors duration-fast hover:border-border-strong hover:bg-bg-active hover:text-text-primary"
+                className="group relative flex h-10 cursor-pointer items-center overflow-hidden rounded-sm border border-border-subtle/80 bg-bg-surface px-3 text-left text-meta font-medium text-text-secondary transition-[color,background-color,border-color,transform] duration-fast ease-utilitarian hover:border-border-strong hover:bg-bg-active hover:text-text-primary active:scale-[0.98]"
               >
                 <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-text-muted/45 transition-colors duration-fast group-hover:bg-accent" />
                 <span className="truncate pl-1">{mood.title}</span>

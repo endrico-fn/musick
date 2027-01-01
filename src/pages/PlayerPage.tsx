@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { m } from "motion/react";
 import { useState } from "react";
 
 import { ArtworkFrame } from "@/components/media/ArtworkFrame";
@@ -8,6 +9,7 @@ import { PlayerStageControls } from "@/components/player/PlayerStageControls";
 import { PlayerStageHeader } from "@/components/player/PlayerStageHeader";
 import { Button } from "@/components/primitives/Button";
 import { cn } from "@/lib/cn";
+import { DURATION_CONTROL, EASE_ENTER } from "@/lib/motion";
 import { useAlbumTrackPosition } from "@/lib/use-album-track-position";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useNavigationStore } from "@/stores/navigation";
@@ -71,7 +73,13 @@ export function PlayerPage() {
                 mobilePane === "stage" ? "flex" : "hidden @2xl:flex",
               )}
             >
-              <div className="relative aspect-square h-full max-h-[min(55vh,440px)] w-auto max-w-full">
+              <m.div
+                key={track.id}
+                initial={{ y: 5 }}
+                animate={{ y: 0 }}
+                transition={{ duration: DURATION_CONTROL, ease: EASE_ENTER }}
+                className="relative aspect-square h-full max-h-[min(55vh,440px)] w-auto max-w-full"
+              >
                 <ArtworkFrame
                   src={track.thumbnail_url}
                   alt={track.title}
@@ -90,7 +98,7 @@ export function PlayerPage() {
                     <Check className="h-3 w-3" strokeWidth={2} /> OFFLINE
                   </span>
                 ) : null}
-              </div>
+              </m.div>
             </div>
 
             <div
