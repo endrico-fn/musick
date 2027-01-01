@@ -1,20 +1,19 @@
 import { Bookmark, Download, ListPlus, Play, Radio, Shuffle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 
 import { api } from "@/api/commands";
-import type { AlbumDetail } from "@/api/types";
 import { AlbumOtherVersions } from "@/components/media/AlbumOtherVersions";
 import { ArtworkFrame } from "@/components/media/ArtworkFrame";
 import { ExpandableBio } from "@/components/media/ExpandableBio";
 import { DetailPageSkeleton, EmptyState } from "@/components/media/MediaSections";
-import { TrackRow } from "@/components/media/TrackRow";
+import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
 import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { browseCache } from "@/lib/browse-cache";
 import { cn } from "@/lib/cn";
 import { formatSeconds, formatTrackCount } from "@/lib/format";
-import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { useCachedQuery } from "@/lib/use-cached-query";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
@@ -29,41 +28,25 @@ export function AlbumPage({ browseId }: { browseId: string }) {
   const pushToast = useUiStore((s) => s.pushToast);
   const downloadTracks = useDownloadsStore((s) => s.downloadTracks);
 
-  const cached = browseCache.getAlbum(browseId);
-  const [album, setAlbum] = useState<AlbumDetail | null>(cached);
-  const [loading, setLoading] = useState(!cached);
-  const showSkeleton = useDelayedFlag(loading && !album, 110);
-  const reqSeqRef = useRef(0);
+  const {
+    data: album,
+    loading,
+    showSkeleton,
+    load: loadAlbum,
+  } = useCachedQuery({
+    cacheKey: `album:${browseId}`,
+    readCache: () => browseCache.getAlbum(browseId),
+    writeCache: (data) => browseCache.setAlbum(browseId, data),
+    fetcher: () => api.getAlbum(browseId),
+  });
 
-  const loadAlbum = useCallback(async () => {
-    const seq = ++reqSeqRef.current;
-    const hit = browseCache.getAlbum(browseId);
-    if (hit) {
-      setAlbum(hit);
-      setLoading(false);
-      return;
-    }
-    setAlbum(null);
-    setLoading(true);
-    try {
-      const data = await api.getAlbum(browseId);
-      if (seq === reqSeqRef.current) {
-        browseCache.setAlbum(browseId, data);
-        setAlbum(data);
-      }
-    } catch {
-      if (seq === reqSeqRef.current) setAlbum(null);
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
-    }
-  }, [browseId]);
-
-  useEffect(() => {
-    void loadAlbum();
-    return () => {
-      reqSeqRef.current += 1;
-    };
-  }, [loadAlbum]);
+  const handlePlayTrack = useCallback(
+    (index: number) => {
+      if (!album) return;
+      void api.playTracks(album.tracks, index, false, album.title);
+    },
+    [album],
+  );
 
   if (loading && !album) {
     return showSkeleton ? <DetailPageSkeleton layout="split" /> : <div className="min-h-full" />;
@@ -251,27 +234,16 @@ export function AlbumPage({ browseId }: { browseId: string }) {
               <span className="kicker-label">Time</span>
             </div>
 
-            <div className="space-y-0.5">
-              {(() => {
-                const counts = new Map<string, number>();
-                return album.tracks.map((track, idx) => {
-                  const occ = (counts.get(track.id) ?? 0) + 1;
-                  counts.set(track.id, occ);
-                  return (
-                    <TrackRow
-                      key={`${track.id}#${occ}`}
-                      track={track}
-                      index={idx}
-                      showArtwork={false}
-                      showAlbum={false}
-                      showVideoBadge={false}
-                      isPlaying={activeTrackId === track.id}
-                      onPlay={() => void api.playTracks(album.tracks, idx, false, album.title)}
-                    />
-                  );
-                });
-              })()}
-            </div>
+            <VirtualizedTrackList
+              tracks={album.tracks}
+              activeTrackId={activeTrackId}
+              keyPrefix={`al-${album.browse_id}-`}
+              showArtwork={false}
+              showAlbum={false}
+              showVideoBadge={false}
+              inAlbumView
+              onPlayTrack={handlePlayTrack}
+            />
           </section>
         </div>
 

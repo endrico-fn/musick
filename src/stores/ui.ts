@@ -9,6 +9,7 @@ interface ToastItem {
   id: number;
   message: string;
   kind: "info" | "error" | "success";
+  closing?: boolean;
 }
 
 interface UiStore {
@@ -139,13 +140,22 @@ export const useUiStore = create<UiStore>((set, get) => ({
 
   pushToast: (message, kind = "info") => {
     const id = ++toastSeq;
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind }] }));
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind, closing: false }] }));
     window.setTimeout(() => {
       get().dismissToast(id);
-    }, 3200);
+    }, 3000);
   },
 
-  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((item) => item.id !== id) })),
+  dismissToast: (id) => {
+    const existing = get().toasts.find((item) => item.id === id);
+    if (!existing || existing.closing) return;
+    set((s) => ({
+      toasts: s.toasts.map((item) => (item.id === id ? { ...item, closing: true } : item)),
+    }));
+    window.setTimeout(() => {
+      set((s) => ({ toasts: s.toasts.filter((item) => item.id !== id) }));
+    }, 180);
+  },
 
   openCreatePlaylist: (initialTracks = []) => set({ createPlaylistTracks: initialTracks }),
   closeCreatePlaylist: () => set({ createPlaylistTracks: null }),

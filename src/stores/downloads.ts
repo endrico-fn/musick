@@ -53,8 +53,16 @@ export const useDownloadsStore = create<DownloadsStore>((set, get) => ({
       delete nextActive[id];
       return { active: nextActive };
     });
-    if (status === "completed" || status === "removed") {
+    if (status === "completed") {
       void get().refresh();
+    } else if (status === "removed") {
+      set((s) => {
+        if (!s.downloadedIds.has(id)) return s;
+        const items = s.items.filter((d) => d.track.id !== id);
+        const downloadedIds = new Set(s.downloadedIds);
+        downloadedIds.delete(id);
+        return { items, downloadedIds };
+      });
     }
   },
 
@@ -70,7 +78,12 @@ export const useDownloadsStore = create<DownloadsStore>((set, get) => ({
 
   deleteDownload: async (trackId) => {
     await api.deleteDownload(trackId);
-    await get().refresh();
+    set((s) => {
+      const items = s.items.filter((d) => d.track.id !== trackId);
+      const downloadedIds = new Set(s.downloadedIds);
+      downloadedIds.delete(trackId);
+      return { items, downloadedIds };
+    });
   },
 
   clearDownloads: async () => {

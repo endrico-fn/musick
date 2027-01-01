@@ -2,12 +2,16 @@ import { create } from "zustand";
 
 import { api } from "@/api/commands";
 import type { AppConfig, AudioDevice, SettingsSnapshot, UpdatedSettings } from "@/api/types";
+import { clearArtworkCache } from "@/components/media/ArtworkFrame";
+import { browseCache } from "@/lib/browse-cache";
+import { clearTrackLinkCache } from "@/lib/track-navigation";
 
 interface SettingsStore {
   config: AppConfig;
   effectiveNativeTitlebar: boolean;
   audioDevices: AudioDevice[];
   cacheUsageBytes: number;
+  downloadsUsageBytes: number;
   configDir: string;
   dataDir: string;
   cacheDir: string;
@@ -38,6 +42,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   effectiveNativeTitlebar: DEFAULT_CONFIG.use_native_titlebar,
   audioDevices: [{ name: "auto", description: "Default System Output" }],
   cacheUsageBytes: 0,
+  downloadsUsageBytes: 0,
   configDir: "",
   dataDir: "",
   cacheDir: "",
@@ -55,6 +60,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
             ? snap.audio_devices
             : [{ name: "auto", description: "Default System Output" }],
         cacheUsageBytes: snap.cache_usage_bytes,
+        downloadsUsageBytes: snap.downloads_usage_bytes,
         configDir: snap.config_dir,
         dataDir: snap.data_dir,
         cacheDir: snap.cache_dir,
@@ -90,6 +96,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   clearCaches: async () => {
     const bytes = await api.clearCaches();
+    clearTrackLinkCache();
+    clearArtworkCache();
+    browseCache.clearAll();
     set({ cacheUsageBytes: bytes });
   },
 }));

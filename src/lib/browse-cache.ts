@@ -12,7 +12,7 @@ interface CacheEntry<T> {
   at: number;
 }
 
-class BoundedTtlCache<T> {
+export class BoundedTtlCache<T> {
   private readonly store = new Map<string, CacheEntry<T>>();
 
   constructor(
@@ -53,25 +53,73 @@ class BoundedTtlCache<T> {
   }
 }
 
+export class BoundedSet {
+  private readonly items = new Set<string>();
+
+  constructor(private readonly maxEntries: number) {}
+
+  has(key: string): boolean {
+    return this.items.has(key);
+  }
+
+  add(key: string): void {
+    if (this.items.has(key)) {
+      this.items.delete(key);
+    } else if (this.items.size >= this.maxEntries) {
+      const oldest = this.items.values().next().value;
+      if (oldest !== undefined) {
+        this.items.delete(oldest);
+      }
+    }
+    this.items.add(key);
+  }
+
+  clear(): void {
+    this.items.clear();
+  }
+}
+
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+export function dedupeInFlight<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const existing = inFlightRequests.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const req = fetcher().finally(() => {
+    if (inFlightRequests.get(key) === req) {
+      inFlightRequests.delete(key);
+    }
+  });
+  inFlightRequests.set(key, req);
+  return req;
+}
+
 const HOME_TTL_MS = 120_000;
 const DETAIL_TTL_MS = 180_000;
 const SEARCH_TTL_MS = 120_000;
 
-const homeStore = new BoundedTtlCache<HomeFeed>(1, HOME_TTL_MS);
-const albumStore = new BoundedTtlCache<AlbumDetail>(24, DETAIL_TTL_MS);
-const artistStore = new BoundedTtlCache<ArtistProfile>(24, DETAIL_TTL_MS);
-const playlistStore = new BoundedTtlCache<PlaylistDetail>(24, DETAIL_TTL_MS);
+const homeStore = new BoundedTtlCache<HomeFeed>(4, HOME_TTL_MS);
+const albumStore = new BoundedTtlCache<AlbumDetail>(32, DETAIL_TTL_MS);
+const artistStore = new BoundedTtlCache<ArtistProfile>(32, DETAIL_TTL_MS);
+const playlistStore = new BoundedTtlCache<PlaylistDetail>(32, DETAIL_TTL_MS);
 const searchStore = new BoundedTtlCache<SearchResults>(32, SEARCH_TTL_MS);
 
+function normalizeRegion(region = "US"): string {
+  return region.trim().toUpperCase() || "US";
+}
+
+function searchKey(query: string, filter: SearchFilter): string {
+  return `${filter}::${query.trim().toLowerCase()}`;
+}
+
 export const browseCache = {
-  getHome(): HomeFeed | null {
-    const hit = homeStore.get("home");
+  getHome(region = "US"): HomeFeed | null {
+    const hit = homeStore.get(normalizeRegion(region));
     if (!hit || (hit.quick_picks.length === 0 && hit.shelves.length === 0)) return null;
     return hit;
   },
-  setHome(feed: HomeFeed): void {
+  setHome(feed: HomeFeed, region = "US"): void {
     if (feed.quick_picks.length > 0 || feed.shelves.length > 0) {
-      homeStore.set("home", feed);
+      homeStore.set(normalizeRegion(region), feed);
     }
   },
   getAlbum(browseId: string): AlbumDetail | null {
@@ -96,10 +144,10 @@ export const browseCache = {
     playlistStore.delete(`${isLocal ? "local" : "remote"}:${playlistId}`);
   },
   getSearch(query: string, filter: SearchFilter): SearchResults | null {
-    return searchStore.get(`${filter}::${query.trim().toLowerCase()}`);
+    return searchStore.get(searchKey(query, filter));
   },
   setSearch(query: string, filter: SearchFilter, results: SearchResults): void {
-    searchStore.set(`${filter}::${query.trim().toLowerCase()}`, results);
+    searchStore.set(searchKey(query, filter), results);
   },
   clearAll(): void {
     homeStore.clear();
@@ -107,5 +155,6 @@ export const browseCache = {
     artistStore.clear();
     playlistStore.clear();
     searchStore.clear();
+    inFlightRequests.clear();
   },
 };

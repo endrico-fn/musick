@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ArtworkAspect, TrackSourceKind } from "@/api/types";
 import { type ArtworkSizeHint, resolveArtworkPlan, sizeArtworkUrl } from "@/lib/artwork";
+import { BoundedSet } from "@/lib/browse-cache";
 import { cn } from "@/lib/cn";
 
 interface ArtworkFrameProps {
@@ -25,16 +26,10 @@ const ROUNDED_MAP = {
   full: "rounded-full",
 } as const;
 
-const DECODED_URL_CACHE = new Set<string>();
-const MAX_DECODED_URLS = 256;
+const DECODED_URL_CACHE = new BoundedSet(256);
 
-function markUrlDecoded(url: string): void {
-  if (DECODED_URL_CACHE.has(url)) return;
-  if (DECODED_URL_CACHE.size >= MAX_DECODED_URLS) {
-    const first = DECODED_URL_CACHE.values().next().value;
-    if (first !== undefined) DECODED_URL_CACHE.delete(first);
-  }
-  DECODED_URL_CACHE.add(url);
+export function clearArtworkCache(): void {
+  DECODED_URL_CACHE.clear();
 }
 
 /**
@@ -50,7 +45,7 @@ export function preloadArtwork(src: string | null | undefined, sizeHint: Artwork
   img.src = sized;
   img
     .decode()
-    .then(() => markUrlDecoded(sized))
+    .then(() => DECODED_URL_CACHE.add(sized))
     .catch(() => {
       // Decode failures are handled by ArtworkImage's own retry path on mount.
     });
@@ -59,11 +54,18 @@ export function preloadArtwork(src: string | null | undefined, sizeHint: Artwork
 interface ArtworkImageProps {
   src: string;
   alt: string;
+  loading: "eager" | "lazy";
   needsLetterboxZoom: boolean;
   objectPosition: "center" | "top";
 }
 
-function ArtworkImage({ src, alt, needsLetterboxZoom, objectPosition }: ArtworkImageProps) {
+function ArtworkImage({
+  src,
+  alt,
+  loading,
+  needsLetterboxZoom,
+  objectPosition,
+}: ArtworkImageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(() => DECODED_URL_CACHE.has(src));
   const [failed, setFailed] = useState(false);
@@ -72,7 +74,7 @@ function ArtworkImage({ src, alt, needsLetterboxZoom, objectPosition }: ArtworkI
 
   useEffect(() => {
     if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
-      markUrlDecoded(src);
+      DECODED_URL_CACHE.add(src);
       setLoaded(true);
     }
   }, [src]);
@@ -102,11 +104,11 @@ function ArtworkImage({ src, alt, needsLetterboxZoom, objectPosition }: ArtworkI
       key={`${src}-${attempt}`}
       src={src}
       alt={alt}
-      loading="eager"
+      loading={loading}
       decoding="async"
       referrerPolicy="no-referrer"
       onLoad={() => {
-        markUrlDecoded(src);
+        DECODED_URL_CACHE.add(src);
         setLoaded(true);
       }}
       onError={() => {
@@ -154,6 +156,7 @@ export function ArtworkFrame({
           key={sizedSrc}
           src={sizedSrc}
           alt={alt}
+          loading={sizeHint === "hero" ? "eager" : "lazy"}
           needsLetterboxZoom={plan.needsLetterboxZoom}
           objectPosition={objectPosition}
         />

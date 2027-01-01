@@ -1,8 +1,7 @@
 import { Play, Radio, Shuffle, UserCheck, UserPlus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { api } from "@/api/commands";
-import type { ArtistProfile } from "@/api/types";
 import { ArtistAboutSection } from "@/components/artist/ArtistAboutSection";
 import { ArtistDiscography } from "@/components/artist/ArtistDiscography";
 import { ArtistMediaShelves } from "@/components/artist/ArtistMediaShelves";
@@ -16,7 +15,7 @@ import {
 import { VirtualizedTrackList } from "@/components/media/VirtualizedTrackList";
 import { Button } from "@/components/primitives/Button";
 import { browseCache } from "@/lib/browse-cache";
-import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { useCachedQuery } from "@/lib/use-cached-query";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
 import { usePlaybackStore } from "@/stores/playback";
@@ -32,43 +31,31 @@ export function ArtistPage({ browseId }: { browseId: string }) {
   const toggleFollow = useLibraryStore((s) => s.toggleFollowArtist);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const cached = browseCache.getArtist(browseId);
-  const [artist, setArtist] = useState<ArtistProfile | null>(cached);
-  const [loading, setLoading] = useState(!cached);
-  const showSkeleton = useDelayedFlag(loading && !artist, 110);
   const [songExpandStage, setSongExpandStage] = useState<0 | 1 | 2>(0);
-  const reqSeqRef = useRef(0);
+  const {
+    data: artist,
+    loading,
+    showSkeleton,
+    load: loadArtist,
+  } = useCachedQuery({
+    cacheKey: `artist:${browseId}`,
+    readCache: () => browseCache.getArtist(browseId),
+    writeCache: (data) => browseCache.setArtist(browseId, data),
+    fetcher: () => api.getArtist(browseId),
+  });
 
-  const loadArtist = useCallback(async () => {
-    const seq = ++reqSeqRef.current;
-    setSongExpandStage(0);
-    const hit = browseCache.getArtist(browseId);
-    if (hit) {
-      setArtist(hit);
-      setLoading(false);
-      return;
-    }
-    setArtist(null);
-    setLoading(true);
-    try {
-      const data = await api.getArtist(browseId);
-      if (seq === reqSeqRef.current) {
-        browseCache.setArtist(browseId, data);
-        setArtist(data);
-      }
-    } catch {
-      if (seq === reqSeqRef.current) setArtist(null);
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
-    }
-  }, [browseId]);
+  const handlePlayTopSong = useCallback(
+    (idx: number) => {
+      if (!artist) return;
+      void api.playTracks(artist.top_songs, idx, false, artist.name);
+    },
+    [artist],
+  );
 
   useEffect(() => {
-    void loadArtist();
-    return () => {
-      reqSeqRef.current += 1;
-    };
-  }, [loadArtist]);
+    void browseId;
+    setSongExpandStage(0);
+  }, [browseId]);
 
   if (loading && !artist) {
     return showSkeleton ? <DetailPageSkeleton layout="banner" /> : <div className="min-h-full" />;
@@ -103,6 +90,7 @@ export function ArtistPage({ browseId }: { browseId: string }) {
   const hasAlbumMetadata = topSongs.some((t) => Boolean(t.album));
   const hasDurations = topSongs.some((t) => t.duration_secs > 0);
   const leadTrack = topSongs[0];
+  const songsPlaylistId = artist.songs_playlist_id;
 
   return (
     <div className="pb-6">
@@ -180,14 +168,14 @@ export function ArtistPage({ browseId }: { browseId: string }) {
               title="Top Songs"
               subtitle={`${topSongs.length} ${topSongs.length === 1 ? "song" : "songs"} · Global popularity`}
               action={
-                artist.songs_playlist_id ? (
+                songsPlaylistId ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() =>
                       navigate({
                         page: "playlist",
-                        playlistId: artist.songs_playlist_id as string,
+                        playlistId: songsPlaylistId,
                         isLocal: false,
                       })
                     }
@@ -209,7 +197,7 @@ export function ArtistPage({ browseId }: { browseId: string }) {
               showPlayCount={hasPlayCounts}
               showAlbum={hasAlbumMetadata}
               showTime={hasDurations}
-              onPlayTrack={(idx) => void api.playTracks(topSongs, idx, false, artist.name)}
+              onPlayTrack={handlePlayTopSong}
             />
             {topSongs.length > COLLAPSED_SONG_LIMIT ? (
               <div className="flex items-center gap-3 px-2.5 pt-1">

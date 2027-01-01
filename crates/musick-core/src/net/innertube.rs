@@ -1,45 +1,63 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Result;
 use reqwest::header::{HeaderMap, HeaderValue, ORIGIN, REFERER};
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
 
 use crate::cache::TtlLruCache;
-use crate::domain::{HomeFeed, SearchFilter, SearchResults, SearchSuggestion, Track};
+use crate::domain::{HomeFeed, SearchResults, Track};
+use crate::storage::DiskCache;
 use crate::storage::config::normalize_catalog_region;
 
 use super::client::NetClient;
 use super::global_meta::GlobalMetadataRanker;
-use super::innertube_cache::{
-    BrowseCache, append_unique_tracks, merge_interleaved_playlists, merge_unique_shelves,
-};
+use super::innertube_cache::{BrowseCache, append_unique_tracks, merge_unique_shelves};
 use super::parser;
 
 pub(crate) const BASE_URL: &str = "https://music.youtube.com/youtubei/v1";
 const CLIENT_VERSION: &str = "1.20260301.01.00";
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const MAX_SEARCH_CACHE: usize = 64;
+const MAX_DISK_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_DISK_CACHE_FILES: usize = 256;
 
 #[derive(Clone)]
 pub struct InnerTubeClient {
     net: NetClient,
     search_cache: TtlLruCache<String, SearchResults>,
-    home_cache: TtlLruCache<String, HomeFeed>,
     browse_cache: BrowseCache,
     global_meta: GlobalMetadataRanker,
 }
 
 impl InnerTubeClient {
     pub fn new(net: NetClient) -> Self {
+        Self::build(net, None)
+    }
+
+    pub fn with_disk_cache(net: NetClient, cache_dir: PathBuf) -> Self {
+        Self::build(
+            net,
+            Some(DiskCache::new(
+                cache_dir,
+                MAX_DISK_CACHE_BYTES,
+                MAX_DISK_CACHE_FILES,
+            )),
+        )
+    }
+
+    fn build(net: NetClient, disk_cache: Option<DiskCache>) -> Self {
         let global_meta = GlobalMetadataRanker::new(net.clone());
         Self {
             net,
             search_cache: TtlLruCache::new(MAX_SEARCH_CACHE, CACHE_TTL),
-            home_cache: TtlLruCache::new(8, CACHE_TTL),
-            browse_cache: BrowseCache::new(CACHE_TTL),
+            browse_cache: BrowseCache::with_disk(CACHE_TTL, disk_cache),
             global_meta,
         }
+    }
+
+    pub fn prune_disk_cache(&self) {
+        self.browse_cache.prune_disk();
     }
 
     pub(crate) const fn net_client(&self) -> &NetClient {
@@ -48,6 +66,10 @@ impl InnerTubeClient {
 
     pub(crate) const fn browse_cache(&self) -> &BrowseCache {
         &self.browse_cache
+    }
+
+    pub(crate) const fn search_cache(&self) -> &TtlLruCache<String, SearchResults> {
+        &self.search_cache
     }
 
     pub(crate) const fn global_meta(&self) -> &GlobalMetadataRanker {
@@ -102,7 +124,7 @@ impl InnerTubeClient {
     pub async fn get_home_feed(&self, force_refresh: bool, region: &str) -> Result<HomeFeed> {
         let region_code = normalize_catalog_region(region);
         if !force_refresh
-            && let Some(cached) = self.home_cache.get(&region_code).await
+            && let Some(cached) = self.browse_cache.get_home(&region_code).await
             && (!cached.quick_picks.is_empty() || !cached.shelves.is_empty())
         {
             return Ok(cached);
@@ -123,9 +145,8 @@ impl InnerTubeClient {
             self.post_browse(&explore_body),
         );
 
-        let (mood_chips, curated_shelves) = home_res
-            .map(|resp| parser::parse_home_curated_feed(&resp))
-            .unwrap_or_default();
+        let (mood_chips, curated_shelves) =
+            home_res.map_or_default(|resp| parser::parse_home_curated_feed(&resp));
         let (chart_shelves, chart_pid, charts_err) = match charts_res {
             Ok(resp) => {
                 let (s, p) = parser::parse_global_charts_feed(&resp);
@@ -164,133 +185,13 @@ impl InnerTubeClient {
             moods,
         };
         if !feed.quick_picks.is_empty() || !feed.shelves.is_empty() {
-            self.home_cache.put(region_code, feed.clone()).await;
+            self.browse_cache.put_home(region_code, feed.clone()).await;
         }
         Ok(feed)
     }
 
-    pub async fn suggest(
-        &self,
-        input: &str,
-        cancel: Option<&CancellationToken>,
-    ) -> Result<Vec<SearchSuggestion>> {
-        let trimmed = input.trim();
-        if trimmed.is_empty() {
-            return Ok(Vec::new());
-        }
-        let body = json!({
-            "context": Self::context(),
-            "input": trimmed,
-        });
-        let url = format!("{BASE_URL}/music/get_search_suggestions?prettyPrint=false");
-        let resp = self
-            .net
-            .post_json_with_cancel(&url, &body, Some(Self::headers()), cancel)
-            .await?;
-        Ok(parser::parse_suggestions(&resp))
-    }
-
-    pub async fn search(&self, query: &str, filter: SearchFilter) -> Result<SearchResults> {
-        let trimmed = query.trim();
-        let cache_key = format!("{filter:?}::{trimmed}");
-        if let Some(cached) = self.search_cache.get(&cache_key).await {
-            return Ok(cached);
-        }
-
-        let parsed = match filter {
-            SearchFilter::Playlists => self.search_combined_playlists(trimmed).await?,
-            SearchFilter::All => self.search_all_hydrated(trimmed).await?,
-            _ => {
-                self.search_single_filter(trimmed, filter, filter.innertube_params())
-                    .await?
-            }
-        };
-
-        self.search_cache.put(cache_key, parsed.clone()).await;
-        Ok(parsed)
-    }
-
-    pub(super) async fn search_single_filter(
-        &self,
-        trimmed: &str,
-        filter: SearchFilter,
-        params: Option<&str>,
-    ) -> Result<SearchResults> {
-        let mut body = json!({
-            "context": Self::context(),
-            "query": trimmed,
-        });
-        if let Some(p) = params {
-            body["params"] = Value::String(p.to_string());
-        }
-        let url = format!("{BASE_URL}/search?prettyPrint=false");
-        let resp = self
-            .net
-            .post_json(&url, &body, Some(Self::headers()))
-            .await?;
-        Ok(parser::parse_search_results(&resp, trimmed, filter))
-    }
-
-    async fn search_combined_playlists(&self, trimmed: &str) -> Result<SearchResults> {
-        let (featured_res, community_res) = tokio::join!(
-            self.search_single_filter(
-                trimmed,
-                SearchFilter::Playlists,
-                Some(SearchFilter::featured_playlists_params()),
-            ),
-            self.search_single_filter(
-                trimmed,
-                SearchFilter::Playlists,
-                SearchFilter::Playlists.innertube_params(),
-            ),
-        );
-
-        let (featured, community) = match (featured_res, community_res) {
-            (Ok(f), Ok(c)) => (f, c),
-            (Ok(f), Err(_)) => return Ok(f),
-            (Err(_), Ok(c)) => return Ok(c),
-            (Err(e), Err(_)) => return Err(e),
-        };
-
-        let mut merged = SearchResults {
-            query: trimmed.to_string(),
-            filter: SearchFilter::Playlists,
-            continuation: community.continuation.or(featured.continuation),
-            ..Default::default()
-        };
-        merge_interleaved_playlists(
-            &mut merged.playlists,
-            featured.playlists,
-            community.playlists,
-        );
-        Ok(merged)
-    }
-
-    pub async fn search_more(
-        &self,
-        query: &str,
-        filter: SearchFilter,
-        continuation: &str,
-    ) -> Result<SearchResults> {
-        let body = json!({
-            "context": Self::context(),
-            "continuation": continuation,
-        });
-        let url = format!(
-            "{BASE_URL}/search?ctoken={}&continuation={}&type=next&prettyPrint=false",
-            urlencoding::encode(continuation),
-            urlencoding::encode(continuation),
-        );
-        let resp = self
-            .net
-            .post_json(&url, &body, Some(Self::headers()))
-            .await?;
-        Ok(parser::parse_search_continuation(&resp, query, filter))
-    }
-
     pub async fn clear_caches(&self) {
         self.search_cache.clear().await;
-        self.home_cache.clear().await;
         self.browse_cache.clear().await;
         self.global_meta.clear_cache().await;
     }

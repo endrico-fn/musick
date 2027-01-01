@@ -17,24 +17,35 @@ pub async fn get_suggestions(
         }
     }
 
+    let region = state.config.read().await.catalog_region.clone();
     let db = state.db.clone();
     let q_local = query.clone();
-    let mut merged = tokio::task::spawn_blocking(move || db.local_suggestions(&q_local, 4))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
+    let local_fut = async move {
+        tokio::task::spawn_blocking(move || db.local_suggestions(&q_local, 4))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    };
+    let remote_fut = async {
+        if query.trim().is_empty() {
+            Vec::new()
+        } else {
+            state
+                .innertube
+                .suggest_in_region(&query, &region, Some(&token))
+                .await
+                .unwrap_or_default()
+        }
+    };
 
-    if !query.trim().is_empty()
-        && let Ok(remote) = state.innertube.suggest(&query, Some(&token)).await
-    {
-        for item in remote {
-            if !merged
-                .iter()
-                .any(|existing| existing.query.eq_ignore_ascii_case(&item.query))
-            {
-                merged.push(item);
-            }
+    let (mut merged, remote) = tokio::join!(local_fut, remote_fut);
+    for item in remote {
+        if !merged
+            .iter()
+            .any(|existing| existing.query.eq_ignore_ascii_case(&item.query))
+        {
+            merged.push(item);
         }
     }
 
@@ -48,12 +59,15 @@ pub async fn search_catalog(
     query: String,
     filter: SearchFilter,
 ) -> Result<SearchResults, String> {
+    let region = state.config.read().await.catalog_region.clone();
     let db = state.db.clone();
     let q_rec = query.clone();
-    let _ = tokio::task::spawn_blocking(move || db.record_search(&q_rec)).await;
+    tauri::async_runtime::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || db.record_search(&q_rec)).await;
+    });
     state
         .innertube
-        .search(&query, filter)
+        .search_in_region(&query, filter, &region)
         .await
         .map_err(|e| e.to_string())
 }
@@ -65,9 +79,10 @@ pub async fn search_more(
     filter: SearchFilter,
     continuation: String,
 ) -> Result<SearchResults, String> {
+    let region = state.config.read().await.catalog_region.clone();
     state
         .innertube
-        .search_more(&query, filter, &continuation)
+        .search_more_in_region(&query, filter, &continuation, &region)
         .await
         .map_err(|e| e.to_string())
 }

@@ -2,7 +2,14 @@ import { Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/api/commands";
-import type { SearchFilter, SearchSuggestion } from "@/api/types";
+import type {
+  AlbumSummary,
+  ArtistSummary,
+  LocalPlaylist,
+  SearchFilter,
+  SearchSuggestion,
+  Track,
+} from "@/api/types";
 import { Popover, PopoverAnchor } from "@/components/primitives/Popover";
 import { Spinner } from "@/components/primitives/Spinner";
 import { parseSmartQuery, rankLocalMatches } from "@/lib/smart-search";
@@ -13,17 +20,16 @@ import { useUiStore } from "@/stores/ui";
 import { SearchDropdown } from "./SearchDropdown";
 import { buildSearchActions, type DirectTarget, runDirectTarget } from "./search-actions";
 
+const EMPTY_TRACKS: Track[] = [];
+const EMPTY_PLAYLISTS: LocalPlaylist[] = [];
+const EMPTY_ALBUMS: AlbumSummary[] = [];
+const EMPTY_ARTISTS: ArtistSummary[] = [];
+
 export function SearchBar() {
   const navigate = useNavigationStore((s) => s.navigate);
   const currentRoute = useNavigationStore((s) => s.current);
   const focusSeq = useUiStore((s) => s.searchFocusSeq);
   const pushToast = useUiStore((s) => s.pushToast);
-
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
-  const history = useLibraryStore((s) => s.history);
-  const playlists = useLibraryStore((s) => s.playlists);
-  const savedAlbums = useLibraryStore((s) => s.savedAlbums);
-  const followedArtists = useLibraryStore((s) => s.followedArtists);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const reqSeqRef = useRef(0);
@@ -33,6 +39,13 @@ export function SearchBar() {
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
   const [fetching, setFetching] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
+
+  // Return stable empty arrays while closed so background library/history updates never re-render SearchBar.
+  const likedTracks = useLibraryStore((s) => (open ? s.likedTracks : EMPTY_TRACKS));
+  const history = useLibraryStore((s) => (open ? s.history : EMPTY_TRACKS));
+  const playlists = useLibraryStore((s) => (open ? s.playlists : EMPTY_PLAYLISTS));
+  const savedAlbums = useLibraryStore((s) => (open ? s.savedAlbums : EMPTY_ALBUMS));
+  const followedArtists = useLibraryStore((s) => (open ? s.followedArtists : EMPTY_ARTISTS));
 
   const parsed = useMemo(() => parseSmartQuery(query), [query]);
   const effectiveQuery = parsed.kind === "search" ? parsed.query : "";
@@ -70,12 +83,16 @@ export function SearchBar() {
 
   useEffect(() => {
     if (!open || parsed.kind !== "search") {
+      reqSeqRef.current += 1;
       setFetching(false);
-      if (parsed.kind !== "search") setSuggestions([]);
+      setSuggestions([]);
       return;
     }
     const seq = ++reqSeqRef.current;
     const isTyped = effectiveQuery.length > 0;
+    if (!isTyped) {
+      setSuggestions((prev) => prev.filter((item) => item.source === "recent"));
+    }
     const delay = isTyped ? 150 : 0;
     let spinnerTimer: number | null = null;
     const timer = window.setTimeout(async () => {

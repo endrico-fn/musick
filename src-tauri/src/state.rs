@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 
 use anyhow::Result;
 use musick_audio::{
@@ -12,6 +14,7 @@ use musick_core::net::{
 };
 use musick_core::player::QueueManager;
 use musick_core::storage::{AppConfig, AppPaths, LibraryDb, PlaybackSession};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{Mutex, RwLock, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -23,13 +26,17 @@ use crate::media_controls::MediaControlsBridge;
 pub struct PlaybackRuntime {
     pub status: PlaybackStatus,
     pub position_ms: u64,
+    pub audio_position_ms: u64,
     pub duration_ms: u64,
     pub volume: f64,
     pub muted: bool,
     pub stream_info: AudioStreamInfo,
     pub retried_current_track: bool,
     pub retried_fallback: bool,
+    pub track_duration_known: bool,
+    pub awaiting_load: bool,
     pub last_resolver_source: Option<ResolverSource>,
+    pub active_user_agent: Option<String>,
 }
 
 pub struct AppState {
@@ -46,14 +53,16 @@ pub struct AppState {
     pub playback: Mutex<PlaybackRuntime>,
     pub playback_load_lock: Mutex<()>,
     pub download_sem: Arc<Semaphore>,
+    pub in_flight_downloads: StdMutex<HashSet<String>>,
     pub media_controls: MediaControlsBridge,
     pub suggest_cancel: Mutex<Option<CancellationToken>>,
     pub lyrics_cancel: Mutex<Option<CancellationToken>>,
     pub translate_cancel: Mutex<Option<CancellationToken>>,
-    pub prefetched_stream_info: Mutex<Option<(String, AudioStreamInfo)>>,
+    pub prefetched_stream_info: Mutex<Option<(String, AudioStreamInfo, ResolverSource)>>,
     pub stream_req_seq: AtomicU64,
     pub gapless_sync_seq: AtomicU64,
     pub volume_save_seq: AtomicU64,
+    pub session_save_seq: AtomicU64,
     pub auto_radio_in_flight: AtomicBool,
     pub native_titlebar_active: AtomicBool,
 }
@@ -68,7 +77,7 @@ impl AppState {
         let config = AppConfig::load(&paths);
         let db = LibraryDb::open(&paths)?;
         let net = NetClient::new()?;
-        let innertube = InnerTubeClient::new(net.clone());
+        let innertube = InnerTubeClient::with_disk_cache(net.clone(), paths.catalog_cache_dir());
         let lyrics = LyricsClient::new(net.clone(), innertube.clone());
         let translator = LyricsTranslator::new(net.clone());
         let (audio_tx, audio_rx) = mpsc::unbounded_channel();
@@ -101,16 +110,21 @@ impl AppState {
             .current()
             .map_or(0, |t| t.duration_secs.saturating_mul(1000));
 
+        let initial_position_ms = session.position_ms.min(initial_duration_ms);
         let playback = PlaybackRuntime {
             status: PlaybackStatus::Stopped,
-            position_ms: session.position_ms.min(initial_duration_ms),
+            position_ms: initial_position_ms,
+            audio_position_ms: initial_position_ms,
             duration_ms: initial_duration_ms,
             volume: config.volume,
             muted: false,
             stream_info: AudioStreamInfo::default(),
             retried_current_track: false,
             retried_fallback: false,
+            track_duration_known: initial_duration_ms > 0,
+            awaiting_load: false,
             last_resolver_source: None,
+            active_user_agent: None,
         };
 
         let initial_native_titlebar = config.use_native_titlebar;
@@ -130,6 +144,7 @@ impl AppState {
                 playback: Mutex::new(playback),
                 playback_load_lock: Mutex::new(()),
                 download_sem: Arc::new(Semaphore::new(2)),
+                in_flight_downloads: StdMutex::new(HashSet::new()),
                 media_controls: MediaControlsBridge::default(),
                 suggest_cancel: Mutex::new(None),
                 lyrics_cancel: Mutex::new(None),
@@ -138,6 +153,7 @@ impl AppState {
                 stream_req_seq: AtomicU64::new(0),
                 gapless_sync_seq: AtomicU64::new(0),
                 volume_save_seq: AtomicU64::new(0),
+                session_save_seq: AtomicU64::new(0),
                 auto_radio_in_flight: AtomicBool::new(false),
                 native_titlebar_active: AtomicBool::new(initial_native_titlebar),
             },
@@ -174,11 +190,24 @@ impl AppState {
             status: pb.status,
             track,
             position_ms: pb.position_ms,
+            audio_position_ms: pb.audio_position_ms,
             duration_ms: pb.duration_ms,
             volume: pb.volume,
             muted: pb.muted,
             stream_info: pb.stream_info,
         }
+    }
+
+    pub fn schedule_persist_session(&self, app: &AppHandle) {
+        let seq = self.session_save_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let st = app_c.state::<Self>();
+            if st.session_save_seq.load(Ordering::SeqCst) == seq {
+                st.persist_session().await;
+            }
+        });
     }
 
     pub async fn persist_session(&self) {

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::{Result, anyhow};
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde_json::Value;
@@ -6,10 +8,12 @@ use tracing::debug;
 use crate::domain::{AudioQuality, ResolvedStream, ResolverSource, is_valid_video_id};
 use crate::net::NetClient;
 
+use super::format_select::{ensure_playable, select_best_audio_stream};
 use super::hls::select_audio_hls_playlist;
-use super::profiles::{PROFILES, build_player_body, build_profile_headers};
+use super::profiles::{ClientProfile, PROFILES, build_player_body, build_profile_headers};
 
 const PLAYER_URL: &str = "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
+const HEDGE_DELAY: Duration = Duration::from_millis(250);
 
 pub(crate) fn is_bot_check_error(err: &anyhow::Error) -> bool {
     let msg = err.to_string();
@@ -17,6 +21,89 @@ pub(crate) fn is_bot_check_error(err: &anyhow::Error) -> bool {
     msg.contains("LOGIN_REQUIRED")
         || lower.contains("not a bot")
         || lower.contains("no longer supported")
+}
+
+enum ProfileOutcome {
+    Direct(ResolvedStream),
+    HlsOnly(ResolvedStream),
+    Failed(anyhow::Error),
+}
+
+async fn resolve_profile(
+    net: &NetClient,
+    profile: &ClientProfile,
+    video_id: &str,
+    quality: AudioQuality,
+    visitor_data: Option<&str>,
+) -> ProfileOutcome {
+    let headers = build_profile_headers(profile, visitor_data);
+    let body = build_player_body(profile, video_id, visitor_data);
+
+    let resp = match net.post_json(PLAYER_URL, &body, Some(headers)).await {
+        Ok(resp) => resp,
+        Err(err) => return ProfileOutcome::Failed(err),
+    };
+
+    if let Err(err) = ensure_playable(&resp) {
+        return ProfileOutcome::Failed(err);
+    }
+
+    let mut last_err = anyhow!("{} yielded no direct audio stream", profile.name);
+    match select_best_audio_stream(&resp, quality) {
+        Ok(mut stream) => {
+            stream.user_agent = Some(profile.user_agent.to_string());
+            if net
+                .probe_stream_open(&stream.url, Some(profile.user_agent))
+                .await
+            {
+                return ProfileOutcome::Direct(stream);
+            }
+            debug!(
+                client = profile.name,
+                video_id, "direct adaptive format rejected by stream probe"
+            );
+            last_err = anyhow!("{} direct stream rejected by CDN probe", profile.name);
+        }
+        Err(err) => last_err = err,
+    }
+
+    if let Some(hls_url) = resp
+        .pointer("/streamingData/hlsManifestUrl")
+        .and_then(Value::as_str)
+        && let Ok(stream) = resolve_audio_hls(net, hls_url, profile.user_agent, quality).await
+    {
+        return ProfileOutcome::HlsOnly(stream);
+    }
+
+    ProfileOutcome::Failed(last_err)
+}
+
+struct ResolveAcc {
+    hls: Option<ResolvedStream>,
+    bot_err: Option<anyhow::Error>,
+    last_err: anyhow::Error,
+}
+
+impl ResolveAcc {
+    fn absorb(&mut self, outcome: ProfileOutcome) -> Option<ResolvedStream> {
+        match outcome {
+            ProfileOutcome::Direct(stream) => Some(stream),
+            ProfileOutcome::HlsOnly(stream) => {
+                if self.hls.is_none() {
+                    self.hls = Some(stream);
+                }
+                None
+            }
+            ProfileOutcome::Failed(err) => {
+                if is_bot_check_error(&err) && self.bot_err.is_none() {
+                    self.bot_err = Some(err);
+                } else {
+                    self.last_err = err;
+                }
+                None
+            }
+        }
+    }
 }
 
 pub async fn resolve_native(
@@ -29,85 +116,61 @@ pub async fn resolve_native(
         return Err(anyhow!("invalid video identifier"));
     }
 
-    let mut last_err = anyhow!("no native InnerTube client profile yielded a playable stream");
-    let mut bot_err: Option<anyhow::Error> = None;
-    let mut hls_fallback: Option<ResolvedStream> = None;
-
-    let profile_order: [usize; 3] = match quality {
-        AudioQuality::Best => [1, 2, 0],
-        AudioQuality::High | AudioQuality::Standard => [0, 1, 2],
+    let mut acc = ResolveAcc {
+        hls: None,
+        bot_err: None,
+        last_err: anyhow!("no native InnerTube client profile yielded a playable stream"),
     };
 
-    for idx in profile_order {
-        let profile = &PROFILES[idx];
-        let headers = build_profile_headers(profile, visitor_data);
-        let body = build_player_body(profile, video_id, visitor_data);
+    // Prioritize IOS_PRODUCER (~200ms API, un-gated HTTP 200 CDN), hedge with IOS, then ANDROID_VR.
+    // Always probe direct streams so PO-token-gated HTTP 403 URLs never reach libmpv (err_code=-13).
+    let primary_fut = resolve_profile(net, &PROFILES[0], video_id, quality, visitor_data);
+    tokio::pin!(primary_fut);
 
-        let resp = match net.post_json(PLAYER_URL, &body, Some(headers)).await {
-            Ok(resp) => resp,
-            Err(err) => {
-                last_err = err;
-                continue;
-            }
+    let primary_done = tokio::select! {
+        res = &mut primary_fut => Some(res),
+        () = tokio::time::sleep(HEDGE_DELAY) => None,
+    };
+
+    if let Some(outcome) = primary_done {
+        if let Some(stream) = acc.absorb(outcome) {
+            return Ok(stream);
+        }
+        let sec = resolve_profile(net, &PROFILES[1], video_id, quality, visitor_data).await;
+        if let Some(stream) = acc.absorb(sec) {
+            return Ok(stream);
+        }
+    } else {
+        let secondary_fut = resolve_profile(net, &PROFILES[1], video_id, quality, visitor_data);
+        tokio::pin!(secondary_fut);
+        let (first, wait_primary) = tokio::select! {
+            res = &mut primary_fut => (res, false),
+            res = &mut secondary_fut => (res, true),
         };
-
-        if let Err(err) = ensure_playable(&resp) {
-            if is_bot_check_error(&err) && bot_err.is_none() {
-                bot_err = Some(err);
-            } else {
-                last_err = err;
-            }
-            continue;
+        if let Some(stream) = acc.absorb(first) {
+            return Ok(stream);
         }
-
-        match select_best_audio_stream(&resp, quality) {
-            Ok(stream)
-                if net
-                    .probe_stream_open(&stream.url, Some(profile.user_agent))
-                    .await =>
-            {
-                return Ok(stream);
-            }
-            Ok(_) => {
-                debug!(
-                    client = profile.name,
-                    video_id, "direct adaptive format rejected by stream probe"
-                );
-                last_err = anyhow!("{} direct stream rejected by CDN probe", profile.name);
-            }
-            Err(err) => last_err = err,
-        }
-
-        if hls_fallback.is_none()
-            && let Some(hls_url) = resp
-                .pointer("/streamingData/hlsManifestUrl")
-                .and_then(Value::as_str)
-            && let Ok(stream) = resolve_audio_hls(net, hls_url, profile.user_agent, quality).await
-        {
-            hls_fallback = Some(stream);
+        let second = if wait_primary {
+            primary_fut.await
+        } else {
+            secondary_fut.await
+        };
+        if let Some(stream) = acc.absorb(second) {
+            return Ok(stream);
         }
     }
 
-    if let Some(hls_stream) = hls_fallback {
+    if let Some(hls_stream) = acc.hls {
         return Ok(hls_stream);
     }
 
-    Err(bot_err.unwrap_or(last_err))
-}
-
-fn ensure_playable(root: &Value) -> Result<()> {
-    let status = root
-        .pointer("/playabilityStatus/status")
-        .and_then(Value::as_str)
-        .unwrap_or("UNKNOWN");
-    if status != "OK" {
-        let reason = root
-            .pointer("/playabilityStatus/reason")
-            .and_then(Value::as_str)
-            .unwrap_or("unplayable");
-        return Err(anyhow!("playability status {status}: {reason}"));
+    match resolve_profile(net, &PROFILES[2], video_id, quality, visitor_data).await {
+        ProfileOutcome::Direct(stream) | ProfileOutcome::HlsOnly(stream) => Ok(stream),
+        ProfileOutcome::Failed(err) => {
+            let _ = acc.absorb(ProfileOutcome::Failed(err));
+            Err(acc.bot_err.unwrap_or(acc.last_err))
+        }
     }
-    Ok(())
 }
 
 async fn resolve_audio_hls(
@@ -129,100 +192,8 @@ async fn resolve_audio_hls(
         bitrate_kbps: estimated_kbps,
         sample_rate_hz: None,
         source: ResolverSource::NativeInnerTube,
+        user_agent: Some(user_agent.to_string()),
     })
-}
-
-pub fn select_best_audio_stream(root: &Value, quality: AudioQuality) -> Result<ResolvedStream> {
-    ensure_playable(root)?;
-
-    let formats = root
-        .pointer("/streamingData/adaptiveFormats")
-        .and_then(Value::as_array)
-        .ok_or_else(|| anyhow!("missing adaptiveFormats"))?;
-
-    let mut within_cap: Vec<(u64, ResolvedStream)> = Vec::new();
-    let mut all_audio: Vec<(u64, ResolvedStream)> = Vec::new();
-    let max_kbps = quality.max_bitrate_kbps();
-
-    for fmt in formats {
-        let Some((score, raw_bps, kbps, stream)) = parse_audio_format(fmt, quality) else {
-            continue;
-        };
-        if max_kbps.is_none_or(|cap| kbps <= cap + 16) {
-            within_cap.push((score, stream.clone()));
-        }
-        all_audio.push((raw_bps, stream));
-    }
-
-    if let Some((_, stream)) = within_cap.into_iter().max_by_key(|(score, _)| *score) {
-        return Ok(stream);
-    }
-
-    all_audio
-        .into_iter()
-        .min_by_key(|(bps, _)| *bps)
-        .map(|(_, stream)| stream)
-        .ok_or_else(|| anyhow!("no direct audio stream URL in adaptiveFormats"))
-}
-
-fn parse_audio_format(
-    fmt: &Value,
-    quality: AudioQuality,
-) -> Option<(u64, u64, u32, ResolvedStream)> {
-    let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
-    if !mime.starts_with("audio/") {
-        return None;
-    }
-    let url = fmt.get("url").and_then(Value::as_str)?;
-    let raw_bps = fmt
-        .get("averageBitrate")
-        .or_else(|| fmt.get("bitrate"))
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let kbps = (raw_bps / 1000) as u32;
-    let sample_rate_hz = fmt
-        .get("audioSampleRate")
-        .and_then(|v| {
-            v.as_u64()
-                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-        })
-        .map(|r| r as u32);
-
-    let codec = parse_codec_from_mime(mime);
-    let opus_bonus: u64 = if codec.as_deref() == Some("opus") {
-        match quality {
-            AudioQuality::Best => 48_000,
-            AudioQuality::High | AudioQuality::Standard => 24_000,
-        }
-    } else {
-        0
-    };
-    let sr_bonus: u64 = if sample_rate_hz.is_some_and(|sr| sr >= 48_000) {
-        8_000
-    } else {
-        0
-    };
-    let score = raw_bps.saturating_add(opus_bonus).saturating_add(sr_bonus);
-    let stream = ResolvedStream {
-        url: url.to_string(),
-        codec,
-        bitrate_kbps: (kbps > 0).then_some(kbps),
-        sample_rate_hz,
-        source: ResolverSource::NativeInnerTube,
-    };
-    Some((score, raw_bps, kbps, stream))
-}
-
-fn parse_codec_from_mime(mime: &str) -> Option<String> {
-    if mime.contains("opus") {
-        Some("opus".to_string())
-    } else if mime.contains("mp4a") {
-        Some("aac".to_string())
-    } else if mime.contains("flac") {
-        Some("flac".to_string())
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

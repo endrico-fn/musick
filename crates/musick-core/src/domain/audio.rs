@@ -45,4 +45,6 @@ pub struct ResolvedStream {
     pub bitrate_kbps: Option<u32>,
     pub sample_rate_hz: Option<u32>,
     pub source: ResolverSource,
+    #[serde(default)]
+    pub user_agent: Option<String>,
 }

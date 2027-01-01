@@ -1,5 +1,7 @@
 import { ListMusic, Plus } from "lucide-react";
+import { useRef } from "react";
 
+import type { Track } from "@/api/types";
 import { Button } from "@/components/primitives/Button";
 import { Dialog, DialogContent } from "@/components/primitives/Dialog";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
@@ -8,6 +10,9 @@ import { useUiStore } from "@/stores/ui";
 
 export function AddToPlaylistDialog() {
   const track = useUiStore((s) => s.addToPlaylistTrack);
+  const lastTrackRef = useRef<Track | null>(null);
+  if (track) lastTrackRef.current = track;
+  const displayTrack = track ?? lastTrackRef.current;
   const close = useUiStore((s) => s.closeAddToPlaylist);
   const openCreate = useUiStore((s) => s.openCreatePlaylist);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -18,7 +23,7 @@ export function AddToPlaylistDialog() {
     <Dialog open={track !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent
         title="Add to Playlist"
-        description={track ? `${track.title} — ${track.artist}` : undefined}
+        description={displayTrack ? `${displayTrack.title} — ${displayTrack.artist}` : undefined}
       >
         <div className="space-y-3">
           <ScrollArea className="max-h-60">

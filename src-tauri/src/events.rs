@@ -18,6 +18,8 @@ pub struct PlaybackStatePayload {
     pub status: PlaybackStatus,
     pub track: Option<Track>,
     pub position_ms: u64,
+    /// Position corrected for audio output latency (mpv `audio-pts`).
+    pub audio_position_ms: u64,
     pub duration_ms: u64,
     pub volume: f64,
     pub muted: bool,
@@ -27,6 +29,8 @@ pub struct PlaybackStatePayload {
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgressPayload {
     pub position_ms: u64,
+    /// Position corrected for audio output latency (mpv `audio-pts`).
+    pub audio_position_ms: u64,
     pub duration_ms: u64,
 }
 
@@ -47,11 +51,12 @@ pub fn emit_playback_state(app: &AppHandle, payload: &PlaybackStatePayload) {
     let _ = app.emit(EVENT_PLAYBACK_STATE, payload);
 }
 
-pub fn emit_progress(app: &AppHandle, position_ms: u64, duration_ms: u64) {
+pub fn emit_progress(app: &AppHandle, position_ms: u64, audio_position_ms: u64, duration_ms: u64) {
     let _ = app.emit(
         EVENT_PROGRESS,
         ProgressPayload {
             position_ms,
+            audio_position_ms,
             duration_ms,
         },
     );

@@ -1,13 +1,15 @@
 use musick_audio::{AudioStreamInfo, PlaybackStatus};
-use musick_core::domain::{ResolvedStream, Track};
+use musick_core::domain::Track;
 use musick_core::player::RepeatMode;
 use tauri::AppHandle;
 
 use crate::events;
-use crate::playback_bg::{AutoRadioOutcome, find_local_download_stream, try_append_auto_radio};
-pub(crate) use crate::playback_bg::{
-    spawn_lyrics_fetch, spawn_prefetch_next, spawn_track_metadata_enrichment, sync_gapless_next,
+use crate::playback_bg::{AutoRadioOutcome, try_append_auto_radio};
+pub(crate) use crate::playback_bg::{spawn_lyrics_fetch, spawn_track_metadata_enrichment};
+use crate::playback_gapless::{
+    prepare_loading_state, resolve_playback_stream, try_advance_prefetched_track,
 };
+pub(crate) use crate::playback_gapless::{spawn_prefetch_next, sync_gapless_next};
 use crate::state::AppState;
 
 pub async fn start_track(state: &AppState, app: &AppHandle, track: &Track) -> Result<(), String> {
@@ -24,42 +26,13 @@ pub(crate) async fn start_track_with_mode(
 ) -> Result<(), String> {
     let req_id = state.next_stream_req_id();
     let _ = state.next_gapless_sync_id();
+    *state.prefetched_stream_info.lock().await = None;
+    let _ = state.audio.clear_gapless_queue();
     if !is_retry {
         state.cancel_in_flight_translations().await;
     }
 
-    let _ = state.audio.stop();
-
-    let duration_ms = track.duration_secs.saturating_mul(1000);
-    let clamped_start = if duration_ms > 0 {
-        start_ms.min(duration_ms.saturating_sub(1000))
-    } else {
-        start_ms
-    };
-
-    {
-        let mut pb = state.playback.lock().await;
-        pb.status = PlaybackStatus::Loading;
-        pb.position_ms = clamped_start;
-        pb.duration_ms = duration_ms;
-        pb.stream_info = AudioStreamInfo::default();
-        if !is_retry {
-            pb.retried_current_track = false;
-            pb.retried_fallback = false;
-        }
-    }
-
-    state.media_controls.update_metadata(Some(track));
-    state
-        .media_controls
-        .update_playback(PlaybackStatus::Loading, clamped_start);
-    events::emit_playback_state(app, &state.playback_payload().await);
-    events::emit_queue(app, &state.queue.lock().await.snapshot());
-    if !is_retry {
-        spawn_lyrics_fetch(state, app, track.clone(), req_id);
-        spawn_track_metadata_enrichment(state, app, track.clone(), req_id);
-    }
-
+    let clamped_start = prepare_loading_state(state, app, track, is_retry, start_ms, req_id).await;
     let resolved = match resolve_playback_stream(state, &track.id, force_fallback).await {
         Ok(stream) => stream,
         Err(err) => {
@@ -75,16 +48,20 @@ pub(crate) async fn start_track_with_mode(
         if state.current_stream_req_id() != req_id {
             return Ok(());
         }
-
         {
             let mut pb = state.playback.lock().await;
             pb.stream_info.codec = resolved.codec.map(|c| c.to_uppercase());
             pb.stream_info.bitrate_kbps = resolved.bitrate_kbps;
             pb.stream_info.sample_rate_hz = resolved.sample_rate_hz;
             pb.last_resolver_source = Some(resolved.source);
+            pb.active_user_agent.clone_from(&resolved.user_agent);
+            pb.awaiting_load = false;
         }
-
-        if let Err(err) = state.audio.load_url_at(&resolved.url, clamped_start) {
+        if let Err(err) = state.audio.load_url_with_ua(
+            &resolved.url,
+            clamped_start,
+            resolved.user_agent.as_deref(),
+        ) {
             if state.current_stream_req_id() == req_id {
                 mark_stopped(state, app).await;
             }
@@ -95,34 +72,23 @@ pub(crate) async fn start_track_with_mode(
     if !is_retry {
         let db = state.db.clone();
         let played_track = track.clone();
-        let _ = tokio::task::spawn_blocking(move || db.record_play(&played_track)).await;
+        tauri::async_runtime::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || db.record_play(&played_track)).await;
+        });
     }
-
     events::emit_playback_state(app, &state.playback_payload().await);
-    state.persist_session().await;
+    state.schedule_persist_session(app);
     spawn_prefetch_next(app.clone());
     Ok(())
 }
 
-async fn resolve_playback_stream(
-    state: &AppState,
-    track_id: &str,
-    force_fallback: bool,
-) -> Result<ResolvedStream, String> {
-    if let Some(local) = find_local_download_stream(state, track_id).await {
-        return Ok(local);
-    }
-    let quality = state.config.read().await.audio_quality;
-    let res = if force_fallback {
-        state.resolver.resolve_fallback(track_id, quality).await
-    } else {
-        state.resolver.resolve(track_id, quality).await
-    };
-    res.map_err(|e| e.to_string())
-}
-
 pub(crate) async fn mark_stopped(state: &AppState, app: &AppHandle) {
-    state.playback.lock().await.status = PlaybackStatus::Stopped;
+    let _ = state.audio.stop();
+    {
+        let mut pb = state.playback.lock().await;
+        pb.status = PlaybackStatus::Stopped;
+        pb.awaiting_load = false;
+    }
     state
         .media_controls
         .update_playback(PlaybackStatus::Stopped, 0);
@@ -180,7 +146,9 @@ pub async fn stop(state: &AppState, app: &AppHandle) -> Result<(), String> {
     {
         let mut pb = state.playback.lock().await;
         pb.status = PlaybackStatus::Stopped;
+        pb.awaiting_load = false;
         pb.position_ms = 0;
+        pb.audio_position_ms = 0;
     }
     state
         .media_controls
@@ -193,8 +161,11 @@ pub(crate) async fn sync_stopped_track_meta(state: &AppState, app: &AppHandle, t
     {
         let mut pb = state.playback.lock().await;
         pb.status = PlaybackStatus::Stopped;
+        pb.awaiting_load = false;
         pb.position_ms = 0;
+        pb.audio_position_ms = 0;
         pb.duration_ms = track.duration_secs.saturating_mul(1000);
+        pb.track_duration_known = pb.duration_ms > 0;
         pb.stream_info = AudioStreamInfo::default();
         pb.retried_current_track = false;
         pb.retried_fallback = false;
@@ -214,10 +185,11 @@ pub async fn seek_ms(state: &AppState, app: &AppHandle, position_ms: u64) -> Res
     let (status, dur) = {
         let mut pb = state.playback.lock().await;
         pb.position_ms = position_ms;
+        pb.audio_position_ms = position_ms;
         (pb.status, pb.duration_ms)
     };
     state.media_controls.update_playback(status, position_ms);
-    events::emit_progress(app, position_ms, dur);
+    events::emit_progress(app, position_ms, position_ms, dur);
     Ok(())
 }
 
@@ -235,6 +207,9 @@ pub async fn next_track(state: &AppState, app: &AppHandle, manual: bool) -> Resu
         (next_item, seed)
     };
     if let Some(track) = next {
+        if manual && try_advance_prefetched_track(state, app, &track).await {
+            return Ok(());
+        }
         return start_track(state, app, &track).await;
     }
 

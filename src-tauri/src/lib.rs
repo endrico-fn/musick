@@ -3,6 +3,7 @@ mod commands;
 mod events;
 mod media_controls;
 mod playback_bg;
+mod playback_gapless;
 mod playback_ops;
 mod state;
 mod tray;
@@ -46,6 +47,8 @@ pub fn run() {
                 .try_read()
                 .is_ok_and(|c| c.use_native_titlebar);
             let db_for_prune = app_state.db.clone();
+            let innertube_for_prune = app_state.innertube.clone();
+            let resolver_for_warm = app_state.resolver.clone();
 
             app.manage(app_state);
 
@@ -68,8 +71,14 @@ pub fn run() {
 
             audio_events::spawn_audio_event_pump(app.handle().clone(), audio_rx);
             tauri::async_runtime::spawn(async move {
-                let _ =
-                    tokio::task::spawn_blocking(move || db_for_prune.prune_expired_caches()).await;
+                resolver_for_warm.warm_visitor_data().await;
+            });
+            tauri::async_runtime::spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = db_for_prune.prune_expired_caches();
+                    innertube_for_prune.prune_disk_cache();
+                })
+                .await;
             });
 
             let _ = main_window.show();

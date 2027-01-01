@@ -30,7 +30,8 @@ function walk(dir) {
 
     const abs = path.join(ROOT, rel);
     const content = fs.readFileSync(abs, "utf8");
-    const lineCount = content.split("\n").length;
+    const trimmed = content.replace(/\r?\n$/, "");
+    const lineCount = trimmed.length === 0 ? 0 : trimmed.split("\n").length;
 
     if (CODE_EXTS.has(ext) && lineCount > MAX_LINES) {
       errors.push(`[max-lines] ${rel}: ${lineCount} lines (limit ${MAX_LINES})`);

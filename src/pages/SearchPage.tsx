@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/commands";
-import type { SearchFilter, SearchResults } from "@/api/types";
+import type { SearchFilter } from "@/api/types";
 import { AlbumCard } from "@/components/media/AlbumCard";
 import { MediaCard } from "@/components/media/MediaCard";
 import {
@@ -17,7 +17,7 @@ import { SearchResultsSkeleton } from "@/components/primitives/Skeleton";
 import { Spinner } from "@/components/primitives/Spinner";
 import { SearchTopResult } from "@/components/search/SearchTopResult";
 import { browseCache } from "@/lib/browse-cache";
-import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { useCachedQuery } from "@/lib/use-cached-query";
 import { useNavigationStore } from "@/stores/navigation";
 import { usePlaybackStore } from "@/stores/playback";
 import { useUiStore } from "@/stores/ui";
@@ -35,57 +35,50 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
   const activeTrackId = usePlaybackStore((s) => s.track?.id);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const cached = browseCache.getSearch(query, filter);
-  const [results, setResults] = useState<SearchResults | null>(cached);
-  const [loading, setLoading] = useState(!cached);
-  const showSkeleton = useDelayedFlag(loading, 110);
+  const {
+    data: results,
+    setData: setResults,
+    loading,
+    showSkeleton,
+    load: loadSearch,
+  } = useCachedQuery({
+    cacheKey: `search:${filter}:${query.trim().toLowerCase()}`,
+    readCache: () => browseCache.getSearch(query, filter),
+    writeCache: (res) => browseCache.setSearch(query, filter, res),
+    fetcher: () => api.searchCatalog(query, filter),
+  });
   const [loadingMore, setLoadingMore] = useState(false);
-  const reqSeqRef = useRef(0);
-
-  const loadSearch = useCallback(async () => {
-    const seq = ++reqSeqRef.current;
-    setLoadingMore(false);
-    const hit = browseCache.getSearch(query, filter);
-    if (hit) {
-      setResults(hit);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await api.searchCatalog(query, filter);
-      if (seq === reqSeqRef.current) {
-        browseCache.setSearch(query, filter, res);
-        setResults(res);
-      }
-    } catch {
-      if (seq === reqSeqRef.current) setResults(null);
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
-    }
-  }, [query, filter]);
+  const moreSeqRef = useRef(0);
 
   useEffect(() => {
-    void loadSearch();
-    return () => {
-      reqSeqRef.current += 1;
-    };
-  }, [loadSearch]);
+    void query;
+    void filter;
+    moreSeqRef.current += 1;
+    setLoadingMore(false);
+  }, [query, filter]);
+
+  const handlePlaySong = useCallback(
+    (idx: number) => {
+      if (!results) return;
+      void api.playTracks(results.songs, idx, false);
+    },
+    [results],
+  );
 
   const handleLoadMore = async () => {
     if (!results?.continuation || loadingMore) return;
     const reqQuery = query;
     const reqFilter = filter;
-    const seq = reqSeqRef.current;
+    const seq = ++moreSeqRef.current;
     setLoadingMore(true);
     try {
       const next = await api.searchMore(reqQuery, reqFilter, results.continuation);
-      if (seq !== reqSeqRef.current) return;
+      if (seq !== moreSeqRef.current) return;
       setResults((prev) => {
         if (!prev || prev.query !== reqQuery || prev.filter !== reqFilter) {
           return prev;
         }
-        return {
+        const merged = {
           ...prev,
           songs: dedupeById([...prev.songs, ...next.songs], (t) => t.id),
           albums: dedupeById([...prev.albums, ...next.albums], (a) => a.browse_id),
@@ -93,13 +86,15 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
           playlists: dedupeById([...prev.playlists, ...next.playlists], (p) => p.id),
           continuation: next.continuation,
         };
+        browseCache.setSearch(reqQuery, reqFilter, merged);
+        return merged;
       });
     } catch {
-      if (seq === reqSeqRef.current) {
+      if (seq === moreSeqRef.current) {
         pushToast("Failed to load more results", "error");
       }
     } finally {
-      if (seq === reqSeqRef.current) {
+      if (seq === moreSeqRef.current) {
         setLoadingMore(false);
       }
     }
@@ -185,7 +180,7 @@ export function SearchPage({ query, filter }: { query: string; filter: SearchFil
                       showAlbum={hasAlbums}
                       showPlayCount={hasPlayCounts}
                       showTime={hasDurations}
-                      onPlayTrack={(idx) => void api.playTracks(results.songs, idx, false)}
+                      onPlayTrack={handlePlaySong}
                     />
                   </>
                 );

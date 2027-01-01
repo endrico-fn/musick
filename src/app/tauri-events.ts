@@ -9,6 +9,7 @@ import type {
   QueueSnapshot,
   ToastPayload,
 } from "@/api/types";
+import { clearArtworkCache } from "@/components/media/ArtworkFrame";
 import { browseCache } from "@/lib/browse-cache";
 import { clearTrackLinkCache } from "@/lib/track-navigation";
 import { useDownloadsStore } from "@/stores/downloads";
@@ -32,7 +33,9 @@ export async function subscribeTauriEvents(): Promise<() => void> {
 
     unlisteners.push(
       await listen<ProgressPayload>("musick://progress", (e) => {
-        usePlaybackStore.getState().applyProgress(e.payload.position_ms, e.payload.duration_ms);
+        usePlaybackStore
+          .getState()
+          .applyProgress(e.payload.position_ms, e.payload.duration_ms, e.payload.audio_position_ms);
       }),
     );
 
@@ -65,6 +68,7 @@ export async function subscribeTauriEvents(): Promise<() => void> {
     unlisteners.push(
       await listen("musick://caches-cleared", () => {
         clearTrackLinkCache();
+        clearArtworkCache();
         browseCache.clearAll();
       }),
     );

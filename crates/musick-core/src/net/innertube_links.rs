@@ -54,6 +54,21 @@ impl InnerTubeClient {
             return Ok(links);
         }
 
+        if let Some(cached) = self.browse_cache().get_links(&track.id).await {
+            if links.artist_id.is_none() {
+                links.artist_id = cached.artist_id;
+            }
+            if links.album_id.is_none() {
+                links.album_id = cached.album_id;
+                if links.album.is_none() {
+                    links.album = cached.album;
+                }
+            }
+            if links.artist_id.is_some() && links.album_id.is_some() {
+                return Ok(links);
+            }
+        }
+
         let next_body = json!({
             "context": Self::context(),
             "videoId": track.id,
@@ -102,18 +117,29 @@ impl InnerTubeClient {
             }
         }
 
+        if links.artist_id.is_some() || links.album_id.is_some() {
+            self.browse_cache()
+                .put_links(track.id.clone(), links.clone())
+                .await;
+        }
+
         Ok(links)
     }
 
     /// Runs `SearchFilter::All` and `SearchFilter::Songs` in parallel so `All` search songs
     /// receive full `album`, `album_id`, and `duration_secs` metadata instead of sparse cards.
-    pub(super) async fn search_all_hydrated(&self, trimmed: &str) -> Result<SearchResults> {
+    pub(super) async fn search_all_hydrated(
+        &self,
+        trimmed: &str,
+        region: &str,
+    ) -> Result<SearchResults> {
         let (all_res, songs_res) = tokio::join!(
-            self.search_single_filter(trimmed, SearchFilter::All, None),
+            self.search_single_filter(trimmed, SearchFilter::All, None, region),
             self.search_single_filter(
                 trimmed,
                 SearchFilter::Songs,
                 SearchFilter::Songs.innertube_params(),
+                region,
             ),
         );
 

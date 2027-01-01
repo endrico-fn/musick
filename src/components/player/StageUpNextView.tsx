@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp, ListMusic, Play, Radio, RefreshCw, Trash2, X } from
 import { useMemo, useRef } from "react";
 
 import { api } from "@/api/commands";
-import type { Track } from "@/api/types";
 import { ArtworkFrame } from "@/components/media/ArtworkFrame";
 import { TrackContextMenu } from "@/components/media/TrackContextMenu";
 import { Button } from "@/components/primitives/Button";
@@ -12,6 +11,7 @@ import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { formatSeconds } from "@/lib/format";
+import { mapKeyedTracks, toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import {
   onRowBackgroundDoubleClick,
   openTrackAlbum,
@@ -28,16 +28,11 @@ interface StageUpNextViewProps {
   onRetryLyrics?: () => void;
 }
 
-/**
- * Dedicated floating split Up Next / Queue stage card embedded inside the Now Playing
- * right column (separate from the right-edge `SidePanel` drawer). Automatically appears
- * as a clean fallback for instrumental tracks or tracks without lyrics.
- */
+/** Split Up Next / Queue stage card embedded inside the Now Playing right column. */
 export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps) {
   const track = usePlaybackStore((s) => s.track);
   const queue = usePlaybackStore((s) => s.queue);
   const likedIds = useLibraryStore((s) => s.likedIds);
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const pushToast = useUiStore((s) => s.pushToast);
   const viewportRef = useRef<HTMLDivElement>(null);
 
@@ -45,18 +40,13 @@ export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps)
   const prioCount = queue.priority_count ?? 0;
   const upNext = useMemo(() => {
     const start = currentIdx !== null ? currentIdx + 1 : 0;
-    const seen = new Map<string, number>();
-    return queue.tracks.slice(start).map((item, offset) => {
-      const count = (seen.get(item.id) ?? 0) + 1;
-      seen.set(item.id, count);
-      return {
-        track: item,
-        idx: start + offset,
-        order: offset + 1,
-        isPriority: offset < prioCount,
-        key: `${item.id}#${count}`,
-      };
-    });
+    return mapKeyedTracks(queue.tracks.slice(start)).map((item) => ({
+      track: item.track,
+      idx: start + item.index,
+      order: item.index + 1,
+      isPriority: item.index < prioCount,
+      key: item.key,
+    }));
   }, [queue.tracks, currentIdx, prioCount]);
 
   const minMoveIdx = currentIdx !== null ? currentIdx + 1 : 0;
@@ -68,15 +58,11 @@ export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps)
     estimateSize: () => 52,
     overscan: 6,
   });
-
-  const handleToggleLike = async (target: Track) => {
-    try {
-      const next = await toggleLike(target);
-      pushToast(next ? `Liked "${target.title}"` : `Removed "${target.title}" from Liked`);
-    } catch {
-      pushToast("Failed to update Liked Songs", "error");
-    }
-  };
+  const virtualItems = virtualizer.getVirtualItems();
+  const renderedItems =
+    virtualItems.length > 0
+      ? virtualItems
+      : upNext.slice(0, 12).map((_, index) => ({ index, start: index * 52 }));
 
   const handleStartRadio = () => {
     if (!track) return;
@@ -85,7 +71,7 @@ export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps)
   };
 
   return (
-    <div className="flex h-full w-full flex-col overflow-clip rounded-lg border border-border-subtle/70 bg-bg-surface/45">
+    <div className="flex h-full w-full flex-col overflow-clip rounded-lg border border-border-subtle/70 bg-bg-surface">
       {/* Compact Floating Card Header */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border-subtle/60 px-3.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -169,7 +155,7 @@ export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps)
       ) : (
         <ScrollArea viewportRef={viewportRef} className="min-h-0 flex-1 px-2 py-1.5">
           <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}>
-            {virtualizer.getVirtualItems().map((vItem) => {
+            {renderedItems.map((vItem) => {
               const item = upNext[vItem.index];
               if (!item) return null;
               return (
@@ -282,7 +268,7 @@ export function StageUpNextView({ reason, onRetryLyrics }: StageUpNextViewProps)
                       track={item.track}
                       liked={likedIds.has(item.track.id)}
                       onPlay={() => void api.jumpQueueIndex(item.idx)}
-                      onToggleLike={() => void handleToggleLike(item.track)}
+                      onToggleLike={() => void toggleTrackLikeWithToast(item.track)}
                     />
                   </ContextMenu>
                 </div>

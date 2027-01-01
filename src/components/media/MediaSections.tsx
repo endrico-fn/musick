@@ -204,9 +204,9 @@ export function DetailPageSkeleton({
   if (layout === "split") {
     return (
       <div className="ambient-backdrop skeleton-enter min-h-full px-4 py-7 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(256px,296px)_minmax(0,1fr)] @3xl:items-start @3xl:gap-10">
+        <div className="grid grid-cols-1 gap-8 @3xl:grid-cols-[minmax(232px,264px)_minmax(0,1fr)] @3xl:items-start @3xl:gap-10">
           <div className="space-y-4">
-            <Skeleton className="aspect-square w-full max-w-[264px] rounded-md @5xl:max-w-[296px]" />
+            <Skeleton className="aspect-square w-full max-w-[232px] rounded-md @5xl:max-w-[260px]" />
             <div className="space-y-2">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-7 w-52 max-w-full" />

@@ -86,6 +86,26 @@ impl AudioBackend for MockAudioBackend {
         Ok(())
     }
 
+    fn advance_gapless_next(&self) -> Result<bool> {
+        let next = {
+            let mut st = self
+                .state
+                .lock()
+                .map_err(|_| anyhow!("mock audio state poisoned"))?;
+            let Some(url) = st.gapless_next_url.take() else {
+                return Ok(false);
+            };
+            st.current_url = Some(url);
+            st.position_ms = 0;
+            st.status = PlaybackStatus::Playing;
+            true
+        };
+        if next {
+            self.emit(AudioEvent::StatusChanged(PlaybackStatus::Playing));
+        }
+        Ok(next)
+    }
+
     fn clear_gapless_queue(&self) -> Result<()> {
         let mut st = self
             .state
@@ -142,6 +162,7 @@ impl AudioBackend for MockAudioBackend {
             .position_ms = position_ms;
         self.emit(AudioEvent::Progress {
             position_ms,
+            audio_position_ms: position_ms,
             duration_ms: 200_000,
         });
         Ok(())

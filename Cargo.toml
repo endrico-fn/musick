@@ -38,7 +38,7 @@ musick-core = { path = "crates/musick-core" }
 musick-audio = { path = "crates/musick-audio" }
 
 # Async & networking (strictly cookie-less reqwest)
-tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "process", "time", "sync", "fs", "io-util"] }
 tokio-util = "0.7"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip", "brotli", "http2"] }
 
@@ -46,6 +46,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "1.0"
+yaml-rust2 = "0.13"
 rusqlite = { version = "0.32", features = ["bundled"] }
 directories = "6.0"
 

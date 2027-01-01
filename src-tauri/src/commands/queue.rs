@@ -30,7 +30,7 @@ pub async fn play_next(
     } else {
         playback_ops::sync_gapless_next(&state, &app).await;
     }
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -52,7 +52,7 @@ pub async fn add_to_queue(
     } else {
         playback_ops::sync_gapless_next(&state, &app).await;
     }
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -74,7 +74,7 @@ pub async fn add_many_to_queue(
     } else {
         playback_ops::sync_gapless_next(&state, &app).await;
     }
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -135,7 +135,7 @@ pub async fn toggle_shuffle(state: State<'_, AppState>, app: AppHandle) -> Resul
     };
     events::emit_queue(&app, &snap);
     playback_ops::sync_gapless_next(&state, &app).await;
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(shuffled)
 }
 
@@ -148,7 +148,7 @@ pub async fn cycle_repeat(state: State<'_, AppState>, app: AppHandle) -> Result<
     };
     events::emit_queue(&app, &snap);
     playback_ops::sync_gapless_next(&state, &app).await;
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -202,7 +202,7 @@ pub async fn remove_queue_index(
     } else {
         playback_ops::sync_gapless_next(&state, &app).await;
     }
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -220,7 +220,7 @@ pub async fn move_queue_item(
     };
     events::emit_queue(&app, &snap);
     playback_ops::sync_gapless_next(&state, &app).await;
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -236,7 +236,7 @@ pub async fn clear_priority_queue(
     };
     events::emit_queue(&app, &snap);
     playback_ops::sync_gapless_next(&state, &app).await;
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }
 
@@ -249,6 +249,6 @@ pub async fn clear_up_next(state: State<'_, AppState>, app: AppHandle) -> Result
     };
     events::emit_queue(&app, &snap);
     playback_ops::sync_gapless_next(&state, &app).await;
-    state.persist_session().await;
+    state.schedule_persist_session(&app);
     Ok(())
 }

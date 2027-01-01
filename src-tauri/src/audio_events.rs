@@ -1,4 +1,4 @@
-use musick_audio::{AudioEvent, PlaybackStatus};
+use musick_audio::{AudioEvent, AudioStreamInfo, PlaybackStatus};
 use musick_core::domain::ResolverSource;
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
@@ -21,66 +21,24 @@ pub fn spawn_audio_event_pump(app: AppHandle, mut rx: mpsc::UnboundedReceiver<Au
 
 async fn handle_audio_event(state: &AppState, app: &AppHandle, event: AudioEvent) {
     match event {
-        AudioEvent::StatusChanged(status) => {
-            let pos = {
-                let mut pb = state.playback.lock().await;
-                if pb.status == PlaybackStatus::Loading && status == PlaybackStatus::Stopped {
-                    return;
-                }
-                pb.status = status;
-                pb.position_ms
-            };
-            state.media_controls.update_playback(status, pos);
-            events::emit_playback_state(app, &state.playback_payload().await);
-        }
+        AudioEvent::StatusChanged(status) => handle_status_changed(state, app, status).await,
         AudioEvent::Progress {
             position_ms,
+            audio_position_ms,
             duration_ms,
-        } => {
-            let effective_dur = {
-                let mut pb = state.playback.lock().await;
-                if pb.status == PlaybackStatus::Loading {
-                    return;
-                }
-                pb.position_ms = position_ms;
-                if duration_ms > 0 {
-                    pb.duration_ms = duration_ms;
-                }
-                pb.duration_ms
-            };
-            if duration_ms > 0 {
-                backfill_active_duration(state, app, duration_ms).await;
-            }
-            events::emit_progress(app, position_ms, effective_dur);
-        }
-        AudioEvent::StreamInfoChanged(info) => {
-            let merged = {
-                let mut pb = state.playback.lock().await;
-                if info.codec.is_some() {
-                    pb.stream_info.codec = info.codec;
-                }
-                if info.sample_rate_hz.is_some() {
-                    pb.stream_info.sample_rate_hz = info.sample_rate_hz;
-                }
-                if info.bitrate_kbps.is_some() {
-                    pb.stream_info.bitrate_kbps = info.bitrate_kbps;
-                }
-                if info.channels.is_some() {
-                    pb.stream_info.channels = info.channels;
-                }
-                if info.output_driver.is_some() {
-                    pb.stream_info.output_driver = info.output_driver;
-                }
-                pb.stream_info.clone()
-            };
-            events::emit_stream_info(app, &merged);
-        }
+        } => handle_progress(state, app, position_ms, audio_position_ms, duration_ms).await,
+        AudioEvent::StreamInfoChanged(info) => handle_stream_info(state, app, info).await,
         AudioEvent::TrackTransitioned => {
-            handle_track_transitioned(state, app).await;
+            if !state.playback.lock().await.awaiting_load {
+                handle_track_transitioned(state, app).await;
+            }
         }
         AudioEvent::EndOfStream => {
-            let status = state.playback.lock().await.status;
-            if status == PlaybackStatus::Loading {
+            let ignore = {
+                let pb = state.playback.lock().await;
+                pb.awaiting_load || pb.status == PlaybackStatus::Loading
+            };
+            if ignore {
                 return;
             }
             let req_id = state.current_stream_req_id();
@@ -93,6 +51,9 @@ async fn handle_audio_event(state: &AppState, app: &AppHandle, event: AudioEvent
             });
         }
         AudioEvent::Error(msg) => {
+            if state.playback.lock().await.awaiting_load {
+                return;
+            }
             let req_id = state.current_stream_req_id();
             let app_c = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -103,6 +64,76 @@ async fn handle_audio_event(state: &AppState, app: &AppHandle, event: AudioEvent
             });
         }
     }
+}
+
+async fn handle_status_changed(state: &AppState, app: &AppHandle, status: PlaybackStatus) {
+    let pos = {
+        let mut pb = state.playback.lock().await;
+        if pb.awaiting_load
+            || (pb.status == PlaybackStatus::Loading && status == PlaybackStatus::Stopped)
+        {
+            return;
+        }
+        pb.status = status;
+        pb.position_ms
+    };
+    state.media_controls.update_playback(status, pos);
+    events::emit_playback_state(app, &state.playback_payload().await);
+}
+
+async fn handle_progress(
+    state: &AppState,
+    app: &AppHandle,
+    position_ms: u64,
+    audio_position_ms: u64,
+    duration_ms: u64,
+) {
+    let (effective_dur, needs_backfill) = {
+        let mut pb = state.playback.lock().await;
+        if pb.awaiting_load || pb.status == PlaybackStatus::Loading {
+            return;
+        }
+        pb.position_ms = position_ms;
+        pb.audio_position_ms = audio_position_ms;
+        if duration_ms > 0 {
+            pb.duration_ms = duration_ms;
+        }
+        let missing = duration_ms > 0 && !pb.track_duration_known;
+        if missing {
+            pb.track_duration_known = true;
+        }
+        (pb.duration_ms, missing)
+    };
+    if needs_backfill {
+        backfill_active_duration(state, app, duration_ms).await;
+    }
+    events::emit_progress(app, position_ms, audio_position_ms, effective_dur);
+}
+
+async fn handle_stream_info(state: &AppState, app: &AppHandle, info: AudioStreamInfo) {
+    let merged = {
+        let mut pb = state.playback.lock().await;
+        if pb.awaiting_load {
+            return;
+        }
+        if info.codec.is_some() {
+            pb.stream_info.codec = info.codec;
+        }
+        if info.sample_rate_hz.is_some() {
+            pb.stream_info.sample_rate_hz = info.sample_rate_hz;
+        }
+        if info.bitrate_kbps.is_some() {
+            pb.stream_info.bitrate_kbps = info.bitrate_kbps;
+        }
+        if info.channels.is_some() {
+            pb.stream_info.channels = info.channels;
+        }
+        if info.output_driver.is_some() {
+            pb.stream_info.output_driver = info.output_driver;
+        }
+        pb.stream_info.clone()
+    };
+    events::emit_stream_info(app, &merged);
 }
 
 async fn handle_track_transitioned(state: &AppState, app: &AppHandle) {
@@ -120,21 +151,29 @@ async fn handle_track_transitioned(state: &AppState, app: &AppHandle) {
             let _ = tokio::task::spawn_blocking(move || db.record_play(&t_copy)).await;
         });
     }
-    let prefetched_info = state
+    let prefetched = state
         .prefetched_stream_info
         .lock()
         .await
         .take()
-        .filter(|(id, _)| id == &track.id)
-        .map(|(_, info)| info);
+        .filter(|(id, _, _)| id == &track.id)
+        .map(|(_, info, source)| (info, source));
     let status = {
         let mut pb = state.playback.lock().await;
         let prev_driver = pb.stream_info.output_driver.clone();
         pb.position_ms = 0;
+        pb.audio_position_ms = 0;
         pb.duration_ms = track.duration_secs.saturating_mul(1000);
+        pb.track_duration_known = pb.duration_ms > 0;
         pb.retried_current_track = false;
         pb.retried_fallback = false;
-        pb.stream_info = prefetched_info.unwrap_or_default();
+        if let Some((info, source)) = prefetched {
+            pb.stream_info = info;
+            pb.last_resolver_source = Some(source);
+        } else {
+            pb.stream_info = AudioStreamInfo::default();
+            pb.last_resolver_source = None;
+        }
         if pb.stream_info.output_driver.is_none() {
             pb.stream_info.output_driver = prev_driver;
         }
@@ -146,7 +185,7 @@ async fn handle_track_transitioned(state: &AppState, app: &AppHandle) {
     events::emit_playback_state(app, &state.playback_payload().await);
     spawn_lyrics_fetch(state, app, track.clone(), req_id);
     spawn_track_metadata_enrichment(state, app, track, req_id);
-    state.persist_session().await;
+    state.schedule_persist_session(app);
     spawn_prefetch_next(app.clone());
 }
 

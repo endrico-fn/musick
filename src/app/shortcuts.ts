@@ -3,14 +3,78 @@ import { useNavigationStore } from "@/stores/navigation";
 import { getInterpolatedPositionMs, usePlaybackStore } from "@/stores/playback";
 import { useUiStore } from "@/stores/ui";
 
+const SPACE_BLOCKED_ROLES = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "link",
+  "listbox",
+  "menu",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "radio",
+  "slider",
+  "switch",
+  "tab",
+]);
+
+const ARROW_BLOCKED_ROLES = new Set([
+  "combobox",
+  "listbox",
+  "menu",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "radio",
+  "radiogroup",
+  "slider",
+  "tab",
+  "tablist",
+]);
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+function hasOpenModalDialog(): boolean {
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+    ),
+  );
+}
+
+function hasOpenPopupMenu(): boolean {
+  return Boolean(
+    document.querySelector('[role="menu"][data-state="open"], [role="listbox"][data-state="open"]'),
+  );
+}
+
+function isSpaceProtectedTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest("button, a[href], summary, [contenteditable='true']")) return true;
+  const roleEl = target.closest("[role]");
+  const role = roleEl?.getAttribute("role");
+  return role !== null && role !== undefined && SPACE_BLOCKED_ROLES.has(role);
+}
+
+function isArrowProtectedTarget(target: EventTarget | null): boolean {
+  if (hasOpenPopupMenu()) return true;
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[aria-expanded="true"]')) return true;
+  const roleEl = target.closest("[role]");
+  const role = roleEl?.getAttribute("role");
+  return role !== null && role !== undefined && ARROW_BLOCKED_ROLES.has(role);
+}
+
 export function bindKeyboardShortcuts(): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || hasOpenModalDialog()) return;
     const typing = isTypingTarget(e.target);
     const mod = e.ctrlKey || e.metaKey;
     const lower = e.key.toLowerCase();
@@ -72,6 +136,7 @@ export function bindKeyboardShortcuts(): () => void {
     }
 
     if (e.code === "Space") {
+      if (isSpaceProtectedTarget(e.target)) return;
       e.preventDefault();
       void api.togglePlayPause();
       return;
@@ -90,6 +155,7 @@ export function bindKeyboardShortcuts(): () => void {
     }
 
     if (!e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      if (isArrowProtectedTarget(e.target)) return;
       const pb = usePlaybackStore.getState();
       if (!pb.track || pb.durationMs <= 0) return;
       e.preventDefault();
@@ -101,6 +167,7 @@ export function bindKeyboardShortcuts(): () => void {
     }
 
     if (!e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      if (isArrowProtectedTarget(e.target)) return;
       const pb = usePlaybackStore.getState();
       e.preventDefault();
       const delta = e.key === "ArrowUp" ? 0.05 : -0.05;

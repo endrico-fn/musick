@@ -75,6 +75,7 @@ export function createDevMockCommand(cmd: string, args: Record<string, unknown> 
         status: state.playing ? { kind: "playing" } : { kind: "paused" },
         track: active,
         position_ms: state.positionMs,
+        audio_position_ms: state.positionMs,
         duration_ms: (active?.duration_secs ?? 240) * 1000,
         volume: state.config.volume,
         muted: false,

@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
-import type { LyricLine, LyricWord } from "@/api/types";
+import type { LyricLine } from "@/api/types";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
-import { getInterpolatedPositionMs, usePlaybackStore } from "@/stores/playback";
+import { usePlaybackStore } from "@/stores/playback";
+
+import { ScriptActiveWordLine } from "./ScriptActiveWordLine";
 
 interface ScriptLyricsViewProps {
   synced: LyricLine[];
   plainLines: string[];
   translatedSynced: string[] | null;
   translatedPlain: string[] | null;
+  active?: boolean;
   onSeekMs: (ms: number) => void;
 }
 
@@ -25,86 +28,23 @@ function lineOpacityClass(dist: number, hasActive: boolean, isPast: boolean): st
 }
 
 function findScriptActiveIndex(synced: LyricLine[], positionMs: number, offsetMs: number): number {
-  if (synced.length === 0) return -1;
-  const pos = positionMs + offsetMs + 150;
+  const len = synced.length;
+  if (len === 0) return -1;
+  const pos = positionMs + offsetMs;
+  let lo = 0;
+  let hi = len - 1;
   let idx = -1;
-  for (let i = 0; i < synced.length; i++) {
-    const line = synced[i];
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const line = synced[mid];
     if (line && line.time_ms <= pos) {
-      idx = i;
+      idx = mid;
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid - 1;
     }
   }
   return idx;
-}
-
-function ActiveWordLine({ words, offsetMs }: { words: LyricWord[]; offsetMs: number }) {
-  const containerRef = useRef<HTMLSpanElement>(null);
-
-  const wordEntries = useMemo(() => {
-    const counts = new Map<string, number>();
-    return words.map((word, idx) => {
-      const base = `${word.time_ms}-${word.text}`;
-      const occ = (counts.get(base) ?? 0) + 1;
-      counts.set(base, occ);
-      return { word, hasLeadingSpace: idx > 0, key: `${base}#${occ}` };
-    });
-  }, [words]);
-
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root || words.length === 0) return;
-    const spans = Array.from(root.children) as HTMLSpanElement[];
-    const startTimes = words.map((w) => w.time_ms);
-    let rafId = 0;
-
-    const paint = () => {
-      const state = usePlaybackStore.getState();
-      const tMs = getInterpolatedPositionMs(state) + offsetMs + 60;
-      for (let i = 0; i < spans.length; i++) {
-        const span = spans[i];
-        const startMs = startTimes[i];
-        if (span && startMs !== undefined) {
-          span.style.opacity = tMs >= startMs ? "1" : "0.42";
-        }
-      }
-      if (state.status.kind === "playing") {
-        rafId = window.requestAnimationFrame(paint);
-      } else {
-        rafId = 0;
-      }
-    };
-
-    paint();
-    const unsub = usePlaybackStore.subscribe((st) => {
-      if (st.status.kind === "playing" && rafId === 0) {
-        rafId = window.requestAnimationFrame(paint);
-      } else if (st.status.kind !== "playing") {
-        if (rafId !== 0) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
-        paint();
-      }
-    });
-
-    return () => {
-      unsub();
-      if (rafId !== 0) window.cancelAnimationFrame(rafId);
-    };
-  }, [words, offsetMs]);
-
-  return (
-    <span ref={containerRef} dir="auto" className="block text-section font-semibold leading-snug">
-      {wordEntries.map(({ word, hasLeadingSpace, key }) => (
-        <span key={key} className="transition-opacity duration-fast">
-          {hasLeadingSpace ? " " : ""}
-          {word.text}
-        </span>
-      ))}
-    </span>
-  );
 }
 
 export function ScriptLyricsView({
@@ -112,16 +52,18 @@ export function ScriptLyricsView({
   plainLines,
   translatedSynced,
   translatedPlain,
+  active = true,
   onSeekMs,
 }: ScriptLyricsViewProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const pauseAutoScrollUntilRef = useRef(0);
+  const scrollInitRef = useRef<{ synced: LyricLine[]; done: boolean }>({ synced, done: false });
 
   const lyricsOffsetMs = usePlaybackStore((s) => s.lyricsOffsetMs);
   const resetLyricsOffset = usePlaybackStore((s) => s.resetLyricsOffset);
   const activeIndex = usePlaybackStore((s) =>
-    findScriptActiveIndex(synced, s.positionMs, s.lyricsOffsetMs),
+    active ? findScriptActiveIndex(synced, s.audioPositionMs, s.lyricsOffsetMs) : -1,
   );
 
   const syncedEntries = useMemo(() => {
@@ -143,23 +85,30 @@ export function ScriptLyricsView({
     });
   }, [plainLines]);
 
-  // Scroll strictly within the lyrics ScrollArea viewport — NEVER use `scrollIntoView()`,
-  // which propagates to outer `overflow-hidden` ancestors at the end of a song and lifts the UI.
-  useEffect(() => {
-    if (activeIndex < 0) return;
-    if (performance.now() < pauseAutoScrollUntilRef.current) return;
+  const wasActiveRef = useRef(active);
+  useLayoutEffect(() => {
+    const isNewTrack = scrollInitRef.current.synced !== synced;
+    if (isNewTrack) scrollInitRef.current = { synced, done: false };
+    const becameActive = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!active || activeIndex < 0) return;
+    const snap = !scrollInitRef.current.done || becameActive;
+    if (!snap && performance.now() < pauseAutoScrollUntilRef.current) return;
     const viewport = viewportRef.current;
     const target = activeRef.current;
     if (!viewport || !target) return;
-
     const vpRect = viewport.getBoundingClientRect();
     const elRect = target.getBoundingClientRect();
     const desiredTop =
       viewport.scrollTop + (elRect.top - vpRect.top) - vpRect.height / 2 + elRect.height / 2;
-    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    const clampedTop = Math.max(0, Math.min(maxScroll, desiredTop));
-    viewport.scrollTo({ top: clampedTop, behavior: "smooth" });
-  }, [activeIndex]);
+    const clampedTop = Math.max(
+      0,
+      Math.min(Math.max(0, viewport.scrollHeight - viewport.clientHeight), desiredTop),
+    );
+    scrollInitRef.current.done = true;
+    if (snap) viewport.scrollTop = clampedTop;
+    else viewport.scrollTo({ top: clampedTop, behavior: "smooth" });
+  }, [activeIndex, synced, active]);
 
   const noteUserScroll = () => {
     pauseAutoScrollUntilRef.current = performance.now() + MANUAL_SCROLL_PAUSE_MS;
@@ -211,27 +160,24 @@ export function ScriptLyricsView({
                         aria-label="Instrumental interlude"
                         className="inline-flex items-center gap-1.5 py-2"
                       >
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full bg-text-primary",
-                            isActive ? "animate-lyric-dot-1" : "opacity-35",
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full bg-text-primary",
-                            isActive ? "animate-lyric-dot-2" : "opacity-35",
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full bg-text-primary",
-                            isActive ? "animate-lyric-dot-3" : "opacity-35",
-                          )}
-                        />
+                        {["animate-lyric-dot-1", "animate-lyric-dot-2", "animate-lyric-dot-3"].map(
+                          (dotAnim) => (
+                            <span
+                              key={dotAnim}
+                              className={cn(
+                                "h-1.5 w-1.5 rounded-full bg-text-primary",
+                                isActive ? dotAnim : "opacity-35",
+                              )}
+                            />
+                          ),
+                        )}
                       </span>
                     ) : isActive && line.words && line.words.length > 0 ? (
-                      <ActiveWordLine words={line.words} offsetMs={lyricsOffsetMs} />
+                      <ScriptActiveWordLine
+                        words={line.words}
+                        offsetMs={lyricsOffsetMs}
+                        active={active}
+                      />
                     ) : (
                       <span
                         className={cn(

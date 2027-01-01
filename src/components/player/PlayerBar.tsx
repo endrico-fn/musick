@@ -8,6 +8,7 @@ import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { Spinner } from "@/components/primitives/Spinner";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
+import { toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import { openTrackAlbum, openTrackArtist } from "@/lib/track-navigation";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
@@ -26,7 +27,6 @@ export function PlayerBar({ active = true }: { active?: boolean }) {
   const queue = usePlaybackStore((s) => s.queue);
 
   const liked = useLibraryStore((s) => (track ? s.likedIds.has(track.id) : false));
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const navigate = useNavigationStore((s) => s.navigate);
   const goBack = useNavigationStore((s) => s.goBack);
   const canGoBack = useNavigationStore((s) => s.backStack.length > 0);
@@ -34,7 +34,6 @@ export function PlayerBar({ active = true }: { active?: boolean }) {
   const queueOpen = useUiStore((s) => s.queueOpen);
   const toggleQueue = useUiStore((s) => s.toggleQueue);
   const openAddToPlaylist = useUiStore((s) => s.openAddToPlaylist);
-  const pushToast = useUiStore((s) => s.pushToast);
 
   const onPlayerPage = currentRoute.page === "player";
   const thumbnailUrl = track?.thumbnail_url;
@@ -48,14 +47,8 @@ export function PlayerBar({ active = true }: { active?: boolean }) {
   const upcomingCount =
     queue.current_index !== null ? Math.max(0, queue.tracks.length - queue.current_index - 1) : 0;
 
-  const handleLike = async () => {
-    if (!track) return;
-    try {
-      const next = await toggleLike(track);
-      pushToast(next ? `Liked "${track.title}"` : `Removed "${track.title}" from Liked`);
-    } catch {
-      pushToast("Failed to update Liked Songs", "error");
-    }
+  const handleLike = () => {
+    if (track) void toggleTrackLikeWithToast(track);
   };
 
   const handleToggleNowPlaying = () => {

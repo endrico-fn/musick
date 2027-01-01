@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/primitives/Tooltip";
 import { TruncatedText } from "@/components/primitives/TruncatedText";
 import { cn } from "@/lib/cn";
 import { formatCompactPlayCount, formatSeconds } from "@/lib/format";
+import { toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import {
   onRowBackgroundDoubleClick,
   openTrackAlbum,
@@ -33,13 +34,18 @@ export interface TrackRowProps {
   showTime?: boolean;
   showVideoBadge?: boolean;
   isPlaying?: boolean;
+  inAlbumView?: boolean;
   localPlaylistId?: number;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
-  onPlay: () => void;
+  onPlay?: () => void;
+  onPlayIndex?: (index: number) => void;
   onRemoveFromPlaylist?: () => void;
+  onRemoveTrack?: (track: Track) => void;
   onMoveUp?: () => void;
+  onMoveUpIndex?: (index: number) => void;
   onMoveDown?: () => void;
+  onMoveDownIndex?: (index: number) => void;
 }
 
 /**
@@ -60,40 +66,46 @@ export const TrackRow = memo(function TrackRow({
   showTime = true,
   showVideoBadge = true,
   isPlaying = false,
+  inAlbumView = false,
   localPlaylistId,
   canMoveUp,
   canMoveDown,
   onPlay,
+  onPlayIndex,
   onRemoveFromPlaylist,
+  onRemoveTrack,
   onMoveUp,
+  onMoveUpIndex,
   onMoveDown,
+  onMoveDownIndex,
 }: TrackRowProps) {
   const liked = useLibraryStore((s) => s.likedIds.has(track.id));
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const openAddToPlaylist = useUiStore((s) => s.openAddToPlaylist);
-  const pushToast = useUiStore((s) => s.pushToast);
-  const currentRoute = useNavigationStore((s) => s.current);
 
-  const showReorder = localPlaylistId !== undefined && Boolean(onMoveUp || onMoveDown);
+  const handlePlay = () => {
+    if (onPlay) onPlay();
+    else if (onPlayIndex && index !== undefined) onPlayIndex(index);
+  };
+  const handleMoveUp =
+    onMoveUp ?? (onMoveUpIndex && index !== undefined ? () => onMoveUpIndex(index) : undefined);
+  const handleMoveDown =
+    onMoveDown ??
+    (onMoveDownIndex && index !== undefined ? () => onMoveDownIndex(index) : undefined);
+  const handleRemove =
+    onRemoveFromPlaylist ?? (onRemoveTrack ? () => onRemoveTrack(track) : undefined);
+
+  const showReorder = localPlaylistId !== undefined && Boolean(handleMoveUp || handleMoveDown);
   const gridCols = getTrackGridCols({ showAlbum, showPlayCount, showTime, showReorder });
 
-  const handleLike = async () => {
-    try {
-      const next = await toggleLike(track);
-      pushToast(next ? `Liked "${track.title}"` : `Removed "${track.title}" from Liked`);
-    } catch {
-      pushToast("Failed to update Liked Songs", "error");
-    }
-  };
-
-  const alreadyOnTrackAlbum =
-    currentRoute.page === "album" &&
-    Boolean(track.album_id) &&
-    currentRoute.browseId === track.album_id;
+  const handleLike = () => toggleTrackLikeWithToast(track);
 
   const handleTitleClick = () => {
+    const route = useNavigationStore.getState().current;
+    const alreadyOnTrackAlbum =
+      inAlbumView ||
+      (route.page === "album" && Boolean(track.album_id) && route.browseId === track.album_id);
     if (alreadyOnTrackAlbum) {
-      onPlay();
+      handlePlay();
     } else {
       void openTrackAlbum(track);
     }
@@ -104,7 +116,7 @@ export const TrackRow = memo(function TrackRow({
       <ContextMenuTrigger asChild>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Desktop row double-click shortcut; accessible Play button inside row. */}
         <div
-          onDoubleClick={(e) => onRowBackgroundDoubleClick(e, onPlay)}
+          onDoubleClick={(e) => onRowBackgroundDoubleClick(e, handlePlay)}
           className={cn(
             "group grid h-12 items-center gap-2 rounded-md px-1.5 transition-colors duration-fast ease-utilitarian hover:bg-bg-hover/80 @lg:gap-3 @lg:px-2.5",
             gridCols,
@@ -113,7 +125,7 @@ export const TrackRow = memo(function TrackRow({
         >
           <button
             type="button"
-            onClick={onPlay}
+            onClick={handlePlay}
             aria-label={`Play ${track.title}`}
             className="flex h-full cursor-pointer items-center justify-center font-mono text-meta tabular-nums text-text-muted"
           >
@@ -134,7 +146,7 @@ export const TrackRow = memo(function TrackRow({
             {showArtwork ? (
               <button
                 type="button"
-                onClick={onPlay}
+                onClick={handlePlay}
                 aria-label={`Play ${track.title}`}
                 className="shrink-0 cursor-pointer"
               >
@@ -156,7 +168,7 @@ export const TrackRow = memo(function TrackRow({
                   type="button"
                   onClick={handleTitleClick}
                   title={
-                    alreadyOnTrackAlbum
+                    inAlbumView
                       ? `Play ${track.title}`
                       : `Open album · ${track.album ?? track.title}`
                   }
@@ -212,8 +224,8 @@ export const TrackRow = memo(function TrackRow({
               <>
                 <button
                   type="button"
-                  disabled={!canMoveUp || !onMoveUp}
-                  onClick={onMoveUp}
+                  disabled={!canMoveUp || !handleMoveUp}
+                  onClick={handleMoveUp}
                   aria-label="Move track up"
                   className="pointer-events-none inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-text-muted opacity-0 transition-opacity duration-fast hover:bg-bg-active hover:text-text-primary disabled:opacity-25 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
                 >
@@ -221,8 +233,8 @@ export const TrackRow = memo(function TrackRow({
                 </button>
                 <button
                   type="button"
-                  disabled={!canMoveDown || !onMoveDown}
-                  onClick={onMoveDown}
+                  disabled={!canMoveDown || !handleMoveDown}
+                  onClick={handleMoveDown}
                   aria-label="Move track down"
                   className="pointer-events-none inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-text-muted opacity-0 transition-opacity duration-fast hover:bg-bg-active hover:text-text-primary disabled:opacity-25 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
                 >
@@ -267,9 +279,9 @@ export const TrackRow = memo(function TrackRow({
             <TrackActionButton
               track={track}
               liked={liked}
-              onPlay={onPlay}
+              onPlay={handlePlay}
               onToggleLike={() => void handleLike()}
-              onRemoveFromPlaylist={onRemoveFromPlaylist}
+              onRemoveFromPlaylist={handleRemove}
             />
           </div>
         </div>
@@ -278,9 +290,9 @@ export const TrackRow = memo(function TrackRow({
       <TrackContextMenu
         track={track}
         liked={liked}
-        onPlay={onPlay}
+        onPlay={handlePlay}
         onToggleLike={() => void handleLike()}
-        onRemoveFromPlaylist={onRemoveFromPlaylist}
+        onRemoveFromPlaylist={handleRemove}
       />
     </ContextMenu>
   );

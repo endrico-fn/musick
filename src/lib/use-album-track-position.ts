@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "@/api/commands";
 import type { AlbumDetail, Track } from "@/api/types";
-import { browseCache } from "@/lib/browse-cache";
+import { browseCache, dedupeInFlight } from "@/lib/browse-cache";
 
 export interface AlbumTrackPosition {
   /** 1-based position of the track on its album. */
@@ -10,25 +10,16 @@ export interface AlbumTrackPosition {
   total: number;
 }
 
-const inFlight = new Map<string, Promise<AlbumDetail | null>>();
-
 function loadAlbum(browseId: string): Promise<AlbumDetail | null> {
   const cached = browseCache.getAlbum(browseId);
   if (cached) return Promise.resolve(cached);
 
-  const pending = inFlight.get(browseId);
-  if (pending) return pending;
-
-  const request = api
-    .getAlbum(browseId)
-    .then((detail) => {
+  return dedupeInFlight(`album:${browseId}`, () =>
+    api.getAlbum(browseId).then((detail) => {
       browseCache.setAlbum(browseId, detail);
       return detail;
-    })
-    .catch(() => null)
-    .finally(() => inFlight.delete(browseId));
-  inFlight.set(browseId, request);
-  return request;
+    }),
+  ).catch(() => null);
 }
 
 function normalizeTitle(title: string): string {
@@ -64,6 +55,12 @@ export function useAlbumTrackPosition(track: Track | null): AlbumTrackPosition |
   const trackTitle = track?.title ?? "";
   const albumId = track?.album_id ?? null;
 
+  const cachedAlbum = albumId ? browseCache.getAlbum(albumId) : null;
+  const cachedPosition =
+    cachedAlbum && trackId
+      ? resolveAlbumTrackPosition(cachedAlbum, { id: trackId, title: trackTitle })
+      : null;
+
   const [state, setState] = useState<{ key: string; position: AlbumTrackPosition | null }>({
     key: "",
     position: null,
@@ -71,7 +68,7 @@ export function useAlbumTrackPosition(track: Track | null): AlbumTrackPosition |
   const key = trackId && albumId ? `${albumId}::${trackId}` : "";
 
   useEffect(() => {
-    if (!trackId || !albumId) return;
+    if (!trackId || !albumId || cachedPosition !== null) return;
     let cancelled = false;
     void loadAlbum(albumId).then((album) => {
       if (cancelled) return;
@@ -83,7 +80,8 @@ export function useAlbumTrackPosition(track: Track | null): AlbumTrackPosition |
     return () => {
       cancelled = true;
     };
-  }, [albumId, trackId, trackTitle]);
+  }, [albumId, trackId, trackTitle, cachedPosition]);
 
+  if (cachedPosition !== null) return cachedPosition;
   return key && state.key === key ? state.position : null;
 }

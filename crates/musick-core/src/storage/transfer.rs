@@ -77,6 +77,8 @@ pub fn parse_m3u8(content: &str) -> (Option<String>, Vec<Track>) {
                 source_kind: TrackSourceKind::AudioTrack,
                 artwork_aspect: ArtworkAspect::Square,
             });
+        } else {
+            pending_meta = None;
         }
     }
 
@@ -112,4 +114,18 @@ fn extract_video_id(line: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_m3u8;
+
+    #[test]
+    fn clears_extinf_metadata_across_non_youtube_urls() {
+        let m3u8 = "#EXTM3U\n#EXTINF:210,Local Artist - Local Song\nfile:///tmp/local.flac\nhttps://music.youtube.com/watch?v=dQw4w9WgXcQ\n";
+        let (_, tracks) = parse_m3u8(m3u8);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "dQw4w9WgXcQ");
+        assert_eq!(tracks[0].artist, "Unknown Artist");
+    }
 }

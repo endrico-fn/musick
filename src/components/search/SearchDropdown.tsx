@@ -1,4 +1,5 @@
 import { Clock, Disc3, Heart, Link2, ListMusic, Play, Search, Trash2, User } from "lucide-react";
+import { memo, useMemo } from "react";
 
 import type { SearchSuggestion } from "@/api/types";
 import { PopoverContent } from "@/components/primitives/Popover";
@@ -16,8 +17,14 @@ export type SearchDropdownAction =
       fillText: string;
     };
 
-function HighlightedText({ text, query }: { text: string; query: string }) {
-  const segments = splitHighlightSegments(text, query);
+const HighlightedText = memo(function HighlightedText({
+  text,
+  query,
+}: {
+  text: string;
+  query: string;
+}) {
+  const segments = useMemo(() => splitHighlightSegments(text, query), [text, query]);
   return (
     <>
       {segments.map((seg) =>
@@ -31,7 +38,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
       )}
     </>
   );
-}
+});
 
 function ActionIcon({ action }: { action: SearchDropdownAction }) {
   if (action.kind === "direct") {
@@ -99,10 +106,8 @@ export function SearchDropdown({
           <button
             key={action.key}
             type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              action.run();
-            }}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => action.run()}
             onMouseEnter={() => onHoverIndex(idx)}
             className={cn(
               "flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left transition-colors duration-fast",

@@ -215,24 +215,33 @@ impl LibraryDb {
     ) -> Result<()> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
-        let mut ids: Vec<i64> = {
+        let mut rows: Vec<(i64, i64)> = {
             let mut stmt = tx.prepare(
-                "SELECT id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position ASC, id ASC",
+                "SELECT id, position FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position ASC, id ASC",
             )?;
-            stmt.query_map(params![playlist_id], |r| r.get(0))?
+            stmt.query_map(params![playlist_id], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .filter_map(std::result::Result::ok)
                 .collect()
         };
 
-        if from_index >= ids.len() || to_index >= ids.len() || from_index == to_index {
+        if from_index >= rows.len() || to_index >= rows.len() || from_index == to_index {
             return Ok(());
         }
-        let item = ids.remove(from_index);
-        ids.insert(to_index, item);
+        let contiguous = rows
+            .iter()
+            .enumerate()
+            .all(|(i, (_, pos))| *pos == i as i64);
+        let item = rows.remove(from_index);
+        rows.insert(to_index, item);
 
+        let (start, end) = if contiguous {
+            (from_index.min(to_index), from_index.max(to_index))
+        } else {
+            (0, rows.len() - 1)
+        };
         {
             let mut stmt = tx.prepare("UPDATE playlist_tracks SET position = ?1 WHERE id = ?2")?;
-            for (idx, row_id) in ids.iter().enumerate() {
+            for (idx, (row_id, _)) in rows.iter().enumerate().take(end + 1).skip(start) {
                 stmt.execute(params![idx as i64, row_id])?;
             }
         }

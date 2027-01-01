@@ -2,10 +2,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderValue, ORIGIN, REFERER};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::RwLock;
 
-use crate::net::NetClient;
+use crate::net::{InnerTubeClient, NetClient};
 
 const VISITOR_TTL: Duration = Duration::from_hours(1);
 const VISITOR_URLS: [&str; 2] = [
@@ -42,16 +42,7 @@ impl VisitorDataCache {
 }
 
 async fn fetch_visitor_data(net: &NetClient) -> Option<String> {
-    let body = json!({
-        "context": {
-            "client": {
-                "clientName": "WEB_REMIX",
-                "clientVersion": "1.20260301.01.00",
-                "hl": "en",
-                "gl": "US"
-            }
-        }
-    });
+    let body = serde_json::json!({ "context": InnerTubeClient::context() });
     let mut headers = HeaderMap::new();
     headers.insert(
         ORIGIN,

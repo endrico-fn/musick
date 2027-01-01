@@ -2,7 +2,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/api/commands";
-import type { PlaylistDetail, Track } from "@/api/types";
+import type { Track } from "@/api/types";
 import { DetailHero } from "@/components/media/DetailHero";
 import { DetailPageSkeleton, EmptyState, TrackTableHeader } from "@/components/media/MediaSections";
 import { PlaylistHeroActions } from "@/components/media/PlaylistHeroActions";
@@ -11,7 +11,7 @@ import { Button } from "@/components/primitives/Button";
 import { Input } from "@/components/primitives/Input";
 import { browseCache } from "@/lib/browse-cache";
 import { formatSeconds, formatTrackCount } from "@/lib/format";
-import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { useCachedQuery } from "@/lib/use-cached-query";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
 import { usePlaybackStore } from "@/stores/playback";
@@ -26,10 +26,6 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
   const removeTrack = useLibraryStore((s) => s.removeTrackFromPlaylist);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const cached = !isLocal ? browseCache.getPlaylist(playlistId, false) : null;
-  const [detail, setDetail] = useState<PlaylistDetail | null>(cached);
-  const [loading, setLoading] = useState(!cached);
-  const showSkeleton = useDelayedFlag(loading && !detail, 110);
   const [savingClone, setSavingClone] = useState(false);
   const [filterText, setFilterText] = useState("");
 
@@ -41,46 +37,27 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
       ? `${localRecord.name}:${localRecord.description}:${localRecord.track_count}`
       : "";
   const mountedSyncRef = useRef<string | null>(null);
-  const reqSeqRef = useRef(0);
-  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const loadDetail = useCallback(
-    async (silent = false) => {
-      const seq = ++reqSeqRef.current;
-      const hit = !silent && !isLocal ? browseCache.getPlaylist(playlistId, false) : null;
-      if (hit) {
-        setDetail(hit);
-        setLoading(false);
-        return;
-      }
-      if (!silent) setLoading(true);
-      try {
-        const data = await api.getPlaylist(playlistId, isLocal);
-        if (mountedRef.current && seq === reqSeqRef.current) {
-          if (!isLocal) browseCache.setPlaylist(playlistId, false, data);
-          setDetail(data);
-        }
-      } catch {
-        if (mountedRef.current && seq === reqSeqRef.current && !silent) setDetail(null);
-      } finally {
-        if (mountedRef.current && seq === reqSeqRef.current && !silent) setLoading(false);
-      }
+  const {
+    data: detail,
+    loading,
+    showSkeleton,
+    load: loadDetail,
+  } = useCachedQuery({
+    cacheKey: `playlist:${isLocal ? "local" : "remote"}:${playlistId}`,
+    readCache: () => (!isLocal ? browseCache.getPlaylist(playlistId, false) : null),
+    writeCache: (data) => {
+      if (!isLocal) browseCache.setPlaylist(playlistId, false, data);
     },
-    [playlistId, isLocal],
-  );
+    fetcher: () => api.getPlaylist(playlistId, isLocal),
+  });
 
   useEffect(() => {
+    void playlistId;
+    void isLocal;
     setFilterText("");
     mountedSyncRef.current = null;
-    void loadDetail(false);
-  }, [loadDetail]);
+  }, [playlistId, isLocal]);
 
   useEffect(() => {
     if (!isLocal || !syncSignature) return;
@@ -90,7 +67,7 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
     }
     if (mountedSyncRef.current !== syncSignature) {
       mountedSyncRef.current = syncSignature;
-      void loadDetail(true);
+      void loadDetail({ silent: true });
     }
   }, [isLocal, syncSignature, loadDetail]);
 
@@ -102,6 +79,51 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
       (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q),
     );
   }, [detail, filterText]);
+
+  const handlePlayTrack = useCallback(
+    (idx: number) => {
+      if (!detail) return;
+      void api.playTracks(visibleTracks, idx, false, detail.title);
+    },
+    [detail, visibleTracks],
+  );
+
+  const handleMove = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      if (numericLocalId === undefined) return;
+      try {
+        await api.reorderPlaylistTrack(numericLocalId, fromIdx, toIdx);
+        await Promise.all([loadDetail({ silent: true }), refreshLibrary()]);
+      } catch {
+        pushToast("Failed to reorder track", "error");
+      }
+    },
+    [numericLocalId, loadDetail, refreshLibrary, pushToast],
+  );
+
+  const handleMoveUp = useCallback(
+    (idx: number) => {
+      void handleMove(idx, idx - 1);
+    },
+    [handleMove],
+  );
+
+  const handleMoveDown = useCallback(
+    (idx: number) => {
+      void handleMove(idx, idx + 1);
+    },
+    [handleMove],
+  );
+
+  const handleRemove = useCallback(
+    (track: Track) => {
+      if (numericLocalId === undefined) return;
+      void removeTrack(numericLocalId, track.id)
+        .then(() => pushToast(`Removed "${track.title}"`))
+        .catch(() => pushToast("Failed to remove track", "error"));
+    },
+    [numericLocalId, removeTrack, pushToast],
+  );
 
   const handleExportM3u8 = async () => {
     if (numericLocalId === undefined || !detail) return;
@@ -144,7 +166,7 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
           title="Playlist Not Found"
           description="This playlist could not be loaded."
           action={
-            <Button variant="secondary" size="sm" onClick={() => void loadDetail(false)}>
+            <Button variant="secondary" size="sm" onClick={() => void loadDetail()}>
               Retry
             </Button>
           }
@@ -155,26 +177,6 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
 
   const totalSecs = detail.tracks.reduce((acc, t) => acc + t.duration_secs, 0);
   const canReorder = filterText.trim() === "" && numericLocalId !== undefined;
-
-  const handleMove = async (fromIdx: number, toIdx: number) => {
-    if (numericLocalId === undefined) return;
-    try {
-      await api.reorderPlaylistTrack(numericLocalId, fromIdx, toIdx);
-      await Promise.all([loadDetail(true), refreshLibrary()]);
-    } catch {
-      pushToast("Failed to reorder track", "error");
-    }
-  };
-
-  const handleRemove = async (track: Track) => {
-    if (numericLocalId === undefined) return;
-    try {
-      await removeTrack(numericLocalId, track.id);
-      pushToast(`Removed "${track.title}"`);
-    } catch {
-      pushToast("Failed to remove track", "error");
-    }
-  };
 
   return (
     <div className="pb-6">
@@ -224,12 +226,10 @@ export function PlaylistPage({ playlistId, isLocal }: { playlistId: string; isLo
                 activeTrackId={activeTrackId}
                 keyPrefix={`pl-${playlistId}-`}
                 localPlaylistId={canReorder ? numericLocalId : undefined}
-                onPlayTrack={(idx) => void api.playTracks(visibleTracks, idx, false, detail.title)}
-                onMoveUp={canReorder ? (idx) => void handleMove(idx, idx - 1) : undefined}
-                onMoveDown={canReorder ? (idx) => void handleMove(idx, idx + 1) : undefined}
-                onRemoveTrack={
-                  numericLocalId !== undefined ? (t) => void handleRemove(t) : undefined
-                }
+                onPlayTrack={handlePlayTrack}
+                onMoveUp={canReorder ? handleMoveUp : undefined}
+                onMoveDown={canReorder ? handleMoveDown : undefined}
+                onRemoveTrack={numericLocalId !== undefined ? handleRemove : undefined}
               />
             ) : (
               <EmptyState

@@ -1,6 +1,4 @@
-use musick_core::domain::{
-    ArtworkAspect, AudioQuality, Lyrics, SearchFilter, Track, TrackSourceKind,
-};
+use musick_core::domain::{ArtworkAspect, AudioQuality, SearchFilter, Track, TrackSourceKind};
 use musick_core::net::parser::{parse_explore_feed, parse_search_results, parse_suggestions};
 use musick_core::net::resolver::select_audio_hls_playlist;
 use musick_core::net::translate::normalize_lang_code;
@@ -24,33 +22,6 @@ fn sample_track(id: &str, title: &str) -> Track {
         source_kind: TrackSourceKind::AudioTrack,
         artwork_aspect: ArtworkAspect::Square,
     }
-}
-
-#[test]
-fn lrc_parser_and_active_line_tracking() {
-    let raw = "[00:05.00]First line\n[00:12.50]<00:12.50>Second <00:13.20>line\n[00:20.00]\n";
-    let parsed = Lyrics::parse_lrc(raw);
-    assert_eq!(parsed.len(), 3);
-    assert_eq!(parsed[0].time_ms, 5000);
-    assert_eq!(parsed[0].words.len(), 0);
-    assert_eq!(parsed[1].time_ms, 12500);
-    assert_eq!(parsed[1].text, "Second line");
-    assert_eq!(parsed[1].words.len(), 2);
-    assert_eq!(parsed[1].words[1].time_ms, 13200);
-    assert_eq!(parsed[2].text, "• • •");
-
-    let lyrics = Lyrics {
-        track_id: "x".to_string(),
-        track_name: "Test".to_string(),
-        artist_name: "Artist".to_string(),
-        synced: parsed,
-        plain: None,
-        instrumental: false,
-        source: "LRCLIB".to_string(),
-    };
-    assert_eq!(lyrics.active_line_index(4000), None);
-    assert_eq!(lyrics.active_line_index(5000), Some(0));
-    assert_eq!(lyrics.active_line_index(13000), Some(1));
 }
 
 #[test]

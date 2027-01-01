@@ -32,19 +32,31 @@ impl GlobalMetadataRanker {
         self.cache.clear().await;
     }
 
+    pub async fn fetch_artist_top_titles(&self, artist_name: &str) -> Option<Vec<String>> {
+        if artist_name.trim().is_empty() {
+            return None;
+        }
+        tokio::time::timeout(GLOBAL_TIMEOUT, self.top_titles_for_artist(artist_name))
+            .await
+            .ok()
+            .flatten()
+            .filter(|titles| !titles.is_empty())
+    }
+
+    pub fn apply_rerank(tracks: &mut [Track], ranked_titles: &[String]) {
+        if tracks.len() < 3 || ranked_titles.is_empty() {
+            return;
+        }
+        apply_global_rerank(tracks, ranked_titles);
+    }
+
     pub async fn rerank_artist_top_songs(&self, artist_name: &str, tracks: &mut [Track]) {
         if tracks.len() < 3 || artist_name.trim().is_empty() {
             return;
         }
-        let Ok(Some(ranked_titles)) =
-            tokio::time::timeout(GLOBAL_TIMEOUT, self.top_titles_for_artist(artist_name)).await
-        else {
-            return;
-        };
-        if ranked_titles.is_empty() {
-            return;
+        if let Some(ranked_titles) = self.fetch_artist_top_titles(artist_name).await {
+            Self::apply_rerank(tracks, &ranked_titles);
         }
-        apply_global_rerank(tracks, &ranked_titles);
     }
 
     async fn top_titles_for_artist(&self, artist_name: &str) -> Option<Vec<String>> {

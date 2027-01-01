@@ -31,7 +31,14 @@ pub struct AudioDevice {
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum AudioEvent {
     StatusChanged(PlaybackStatus),
-    Progress { position_ms: u64, duration_ms: u64 },
+    Progress {
+        position_ms: u64,
+        /// Playback position from mpv's `audio-pts`, which accounts for the
+        /// audio output driver latency. Falls back to `position_ms` when the
+        /// property is unavailable (e.g. mock backend).
+        audio_position_ms: u64,
+        duration_ms: u64,
+    },
     StreamInfoChanged(AudioStreamInfo),
     TrackTransitioned,
     EndOfStream,
@@ -47,7 +54,16 @@ pub trait AudioBackend: Send + Sync {
         }
         Ok(())
     }
+    fn load_url_with_ua(&self, url: &str, start_ms: u64, _user_agent: Option<&str>) -> Result<()> {
+        self.load_url_at(url, start_ms)
+    }
     fn append_gapless_url(&self, url: &str) -> Result<()>;
+    fn append_gapless_url_with_ua(&self, url: &str, _user_agent: Option<&str>) -> Result<()> {
+        self.append_gapless_url(url)
+    }
+    fn advance_gapless_next(&self) -> Result<bool> {
+        Ok(false)
+    }
     fn clear_gapless_queue(&self) -> Result<()>;
     fn set_gapless(&self, enabled: bool) -> Result<()>;
     fn pause(&self) -> Result<()>;

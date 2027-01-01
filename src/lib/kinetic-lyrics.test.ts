@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
-
+import { estimateSyllables, linePronouncesFinalE, punctuationPause } from "./kinetic-language";
 import {
   buildKineticStanzas,
   choreographStanza,
   createKineticClock,
-  estimateSyllables,
   findActiveStanza,
-  punctuationPause,
 } from "./kinetic-lyrics";
 import {
   computeLineFontSize,
   computeWordFadeDuration,
+  computeWordRevealDuration,
+  easeOutCubic,
   easeOutQuad,
+  easeWordFade,
   scaleLineSizesToHeight,
+  smoothstep,
 } from "./kinetic-measure";
 
 describe("kinetic lyrics engine", () => {
@@ -49,7 +51,53 @@ describe("kinetic lyrics engine", () => {
     expect(words.map((w) => w.text)).toEqual(["One", "two", "three"]);
   });
 
-  it("splits long stanzas (>9 words / >46 chars) at natural pause boundaries", () => {
+  it("honors LRCLIB line/word end_ms instead of stretching the last word", () => {
+    const stanzas = buildKineticStanzas([
+      {
+        time_ms: 1000,
+        end_ms: 3000,
+        text: "Hold on",
+        words: [
+          { time_ms: 1000, text: "Hold ", end_ms: 2000 },
+          { time_ms: 2000, text: "on", end_ms: 3000 },
+        ],
+      },
+    ]);
+    const words = stanzas[0]?.visualLines.flatMap((l) => l.words) ?? [];
+    expect(words.map((w) => w.end)).toEqual([2.0, 3.0]);
+    expect(words.map((w) => w.spaceAfter)).toEqual([true, true]);
+    expect(stanzas[0]?.hasExactWords).toBe(true);
+  });
+
+  it("keeps CJK words tight and does not claim hero scale for estimated timings", () => {
+    const cjk = buildKineticStanzas([
+      {
+        time_ms: 1000,
+        end_ms: 2500,
+        text: "君の声",
+        words: [
+          { time_ms: 1000, text: "君の", end_ms: 1700 },
+          { time_ms: 1700, text: "声", end_ms: 2500 },
+        ],
+      },
+    ]);
+    const cjkWords = cjk[0]?.visualLines.flatMap((l) => l.words) ?? [];
+    expect(cjkWords.map((w) => w.spaceAfter)).toEqual([false, false]);
+
+    const estimated = choreographStanza({
+      sourceLineIndex: 0,
+      start: 0,
+      end: 3,
+      hasExactWords: false,
+      words: [
+        { text: "Sustained", start: 0, end: 1.4 },
+        { text: "word", start: 1.5, end: 2.9 },
+      ],
+    });
+    expect(estimated?.visualLines.every((line) => line.emphasis !== "hero")).toBe(true);
+  });
+
+  it("keeps long source lines in one stanza with multiple visual lines", () => {
     const stanzas = buildKineticStanzas(
       [
         {
@@ -60,11 +108,10 @@ describe("kinetic lyrics engine", () => {
       ],
       60,
     );
-    // First long line must split into 2 stanzas sharing sourceLineIndex 0
-    expect(stanzas.length).toBe(3);
+    expect(stanzas).toHaveLength(2);
     expect(stanzas[0]?.sourceLineIndex).toBe(0);
-    expect(stanzas[1]?.sourceLineIndex).toBe(0);
-    expect(stanzas[2]?.sourceLineIndex).toBe(1);
+    expect(stanzas[0]?.visualLines.length).toBeGreaterThan(3);
+    expect(stanzas[1]?.sourceLineIndex).toBe(1);
   });
 
   it("choreographs sustained opener as hero and short trailing word as tail", () => {
@@ -155,8 +202,9 @@ describe("kinetic lyrics engine", () => {
     expect(easeOutQuad(0)).toBe(0);
     expect(easeOutQuad(0.5)).toBeCloseTo(0.75);
     expect(easeOutQuad(1)).toBe(1);
-    expect(computeWordFadeDuration(0.05)).toBe(0.055);
-    expect(computeWordFadeDuration(2.0)).toBe(0.54);
+    expect(easeOutCubic(0.5)).toBeCloseTo(0.875);
+    expect(computeWordFadeDuration(0.05)).toBe(0.14);
+    expect(computeWordFadeDuration(2.0)).toBe(0.62);
   });
 
   it("uniformly scales tall multi-line stanzas to fit vertical stage budget while preserving contrast ratio", () => {
@@ -183,12 +231,67 @@ describe("kinetic lyrics engine", () => {
     expect((first?.end ?? 99) - (first?.start ?? 0)).toBeLessThan(2.4);
   });
 
-  it("suppresses minor backward IPC clock jitter while snapping immediately on real seeks", () => {
+  it("phase-locks the lyric clock smoothly and snaps only on real seeks", () => {
     const clock = createKineticClock();
-    expect(clock.resolve(10.0, true)).toBeCloseTo(10.0);
-    expect(clock.resolve(10.12, true)).toBeCloseTo(10.12);
-    expect(clock.resolve(10.06, true)).toBeCloseTo(10.12);
-    expect(clock.resolve(5.0, true)).toBeCloseTo(5.0);
-    expect(clock.resolve(4.9, false)).toBeCloseTo(4.9);
+    expect(clock.resolve(10.0, true, 1_000)).toBe(10.0);
+    expect(clock.resolve(10.016, true, 1_016)).toBeCloseTo(10.016, 3);
+
+    // A 12 ms backward IPC sample must keep moving forward instead of freezing.
+    const smoothed = clock.resolve(10.02, true, 1_032);
+    expect(smoothed).toBeGreaterThan(10.016);
+    expect(smoothed).toBeCloseTo(10.0306, 3);
+
+    expect(clock.resolve(10.05, false, 1_064)).toBeCloseTo(10.05, 3);
+    // Forward and backward seeks larger than the jitter window snap immediately.
+    expect(clock.resolve(42.0, true, 1_200)).toBeCloseTo(42.0, 3);
+    expect(clock.resolve(20.0, true, 1_216)).toBeCloseTo(20.0, 3);
+    expect(clock.resolve(20.2, true, 1_232)).toBeCloseTo(20.0418, 3);
+  });
+
+  it("handles English silent-e alongside Indonesian/Romance syllabification, dt-normalized clock, and slow ballads", () => {
+    // English 1-syllable silent-e and ea-digraph pop words must stay 1 syllable, while syllabic -le stays 2.
+    for (const word of "time make take more like name mine fade blue heart near year fear learn".split(
+      " ",
+    )) {
+      expect(estimateSyllables(word)).toBe(1);
+    }
+    expect(estimateSyllables("people")).toBe(2);
+    expect(estimateSyllables("little")).toBe(2);
+
+    // Indonesian, Romance, and Romaji words keep their vowel hiatus and pronounced final -e.
+    expect(linePronouncesFinalE("di sore yang tenang")).toBe(true);
+    expect(linePronouncesFinalE("we can make it through the night")).toBe(false);
+    expect(estimateSyllables("sore", linePronouncesFinalE("di sore yang tenang"))).toBe(2);
+    expect(estimateSyllables("noche")).toBe(2);
+    expect(estimateSyllables("amore")).toBe(3);
+    expect(estimateSyllables("dia")).toBe(2);
+    expect(estimateSyllables("bahagia")).toBe(4);
+    expect(estimateSyllables("aku")).toBeGreaterThanOrEqual(2);
+    expect([smoothstep(0), smoothstep(0.5), smoothstep(1)]).toEqual([0, 0.5, 1]);
+    expect([easeWordFade(0), easeWordFade(1)]).toEqual([0, 1]);
+    expect(easeWordFade(0.5)).toBeLessThan(0.5);
+    expect([computeWordRevealDuration(0.1), computeWordRevealDuration(1.2)]).toEqual([0.28, 0.56]);
+
+    const clock60 = createKineticClock();
+    const clock120 = createKineticClock();
+    clock60.resolve(10.0, true, 0);
+    clock120.resolve(10.0, true, 0);
+    let r60 = 10.0;
+    let r120 = 10.0;
+    for (let i = 1; i <= 4; i++) r60 = clock60.resolve(10.1 + i * 0.016, true, i * 16);
+    for (let i = 1; i <= 8; i++) r120 = clock120.resolve(10.1 + i * 0.008, true, i * 8);
+    expect(Math.abs(r60 - r120)).toBeLessThan(0.004);
+
+    const ballad = buildKineticStanzas(
+      [
+        { time_ms: 1000, text: "Stay with me" },
+        { time_ms: 5500, text: "Hold me close" },
+        { time_ms: 10000, text: "Do not go" },
+        { time_ms: 14500, text: "Through the night" },
+        { time_ms: 19000, text: "Until dawn" },
+      ],
+      25,
+    );
+    expect(findActiveStanza(ballad, 4.2)).toBe(0);
   });
 });

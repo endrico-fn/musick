@@ -1,9 +1,16 @@
 use serde::{Deserialize, Serialize};
 
+mod lyricsfile;
+mod ttml;
+
+pub(super) const GAP_MARKER: &str = "• • •";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LyricWord {
     pub time_ms: u64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,6 +19,8 @@ pub struct LyricLine {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<LyricWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,8 +48,9 @@ impl Lyrics {
         if self.synced.is_empty() {
             return None;
         }
-        let pos = position_ms.saturating_add(150);
-        let idx = self.synced.partition_point(|line| line.time_ms <= pos);
+        let idx = self
+            .synced
+            .partition_point(|line| line.time_ms <= position_ms);
         idx.checked_sub(1)
     }
 
@@ -75,20 +85,32 @@ impl Lyrics {
 
             let raw_body = rest.trim();
             for time_ms in timestamps {
-                let (clean_text, words) = parse_enhanced_words(raw_body, time_ms, offset_ms);
+                let (clean_text, words, end_ms) =
+                    parse_enhanced_words(raw_body, time_ms, offset_ms);
                 lines.push(LyricLine {
                     time_ms,
                     text: if clean_text.is_empty() {
-                        "• • •".to_string()
+                        GAP_MARKER.to_string()
                     } else {
                         clean_text
                     },
                     words,
+                    end_ms,
                 });
             }
         }
         lines.sort_by_key(|l| l.time_ms);
         lines
+    }
+
+    /// Parses LRCLIB's word-synced `lyricsfile` YAML into line/word timings.
+    pub fn parse_lyricsfile(raw: &str) -> Vec<LyricLine> {
+        lyricsfile::parse(raw)
+    }
+
+    /// Parses word- or line-synced TTML XML into `LyricLine` entries.
+    pub fn parse_ttml(xml: &str) -> Vec<LyricLine> {
+        ttml::parse(xml)
     }
 }
 
@@ -115,14 +137,15 @@ fn parse_enhanced_words(
     body: &str,
     line_start_ms: u64,
     offset_ms: i64,
-) -> (String, Vec<LyricWord>) {
+) -> (String, Vec<LyricWord>, Option<u64>) {
     if !contains_valid_word_tag(body) {
-        return (body.to_string(), Vec::new());
+        return (body.to_string(), Vec::new(), None);
     }
 
     let mut words = Vec::new();
     let mut clean_parts = Vec::new();
     let mut current_ms = line_start_ms;
+    let mut trailing_end_ms: Option<u64> = None;
     let mut rest = body;
 
     while let Some(open) = rest.find('<') {
@@ -132,8 +155,20 @@ fn parse_enhanced_words(
         {
             let before = rest[..open].trim();
             push_word_tokens(before, current_ms, &mut words, &mut clean_parts);
-            current_ms = apply_offset(ts, offset_ms);
-            rest = &after_open[close + 1..];
+            let next_ms = apply_offset(ts, offset_ms);
+            let after_tag = &after_open[close + 1..];
+            if after_tag.trim().is_empty() {
+                if let Some(last) = words.last_mut()
+                    && next_ms > last.time_ms
+                {
+                    last.end_ms = Some(next_ms);
+                }
+                if next_ms > line_start_ms {
+                    trailing_end_ms = Some(next_ms);
+                }
+            }
+            current_ms = next_ms;
+            rest = after_tag;
             continue;
         }
         // Literal '<' not part of an enhanced timestamp: keep it in the current word stream.
@@ -148,9 +183,9 @@ fn parse_enhanced_words(
     push_word_tokens(rest.trim(), current_ms, &mut words, &mut clean_parts);
 
     if words.is_empty() {
-        (body.to_string(), Vec::new())
+        (body.to_string(), Vec::new(), None)
     } else {
-        (clean_parts.join(" "), words)
+        (clean_parts.join(" "), words, trailing_end_ms)
     }
 }
 
@@ -164,6 +199,7 @@ fn push_word_tokens<'a>(
         words.push(LyricWord {
             time_ms,
             text: token.to_string(),
+            end_ms: None,
         });
         clean_parts.push(token);
     }

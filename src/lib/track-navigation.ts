@@ -1,10 +1,10 @@
 import { api } from "@/api/commands";
 import type { Track, TrackLinks } from "@/api/types";
+import { BoundedTtlCache, dedupeInFlight } from "@/lib/browse-cache";
 import { useNavigationStore } from "@/stores/navigation";
 import { useUiStore } from "@/stores/ui";
 
-const linkCache = new Map<string, TrackLinks>();
-const pendingLinks = new Map<string, Promise<TrackLinks>>();
+const linkCache = new BoundedTtlCache<TrackLinks>(256, 30 * 60_000);
 let navSeq = 0;
 
 function isMeaningfulArtist(name: string): boolean {
@@ -23,34 +23,21 @@ async function resolveLinksCached(track: Track): Promise<TrackLinks> {
   const hit = linkCache.get(track.id);
   if (hit) return hit;
 
-  const existing = pendingLinks.get(track.id);
-  if (existing) return existing;
-
-  const req = api
-    .resolveTrackLinks(track)
-    .then((links) => {
-      if (links.artist_id || links.album_id) {
-        if (linkCache.size >= 256) {
-          const oldest = linkCache.keys().next().value;
-          if (oldest !== undefined) {
-            linkCache.delete(oldest);
-          }
+  return dedupeInFlight(`links:${track.id}`, () =>
+    api
+      .resolveTrackLinks(track)
+      .then((links) => {
+        if (links.artist_id || links.album_id) {
+          linkCache.set(track.id, links);
         }
-        linkCache.set(track.id, links);
-      }
-      return links;
-    })
-    .catch(() => ({
-      artist_id: track.artist_id,
-      album: track.album,
-      album_id: track.album_id,
-    }))
-    .finally(() => {
-      pendingLinks.delete(track.id);
-    });
-
-  pendingLinks.set(track.id, req);
-  return req;
+        return links;
+      })
+      .catch(() => ({
+        artist_id: track.artist_id,
+        album: track.album,
+        album_id: track.album_id,
+      })),
+  );
 }
 
 export async function openTrackArtist(track: Track): Promise<void> {

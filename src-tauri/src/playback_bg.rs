@@ -1,8 +1,6 @@
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use musick_audio::{AudioStreamInfo, PlaybackStatus};
 use musick_core::domain::Track;
 use tauri::{AppHandle, Manager};
 use tokio_util::sync::CancellationToken;
@@ -60,19 +58,6 @@ pub(crate) fn spawn_lyrics_fetch(state: &AppState, app: &AppHandle, track: Track
     });
 }
 
-pub(crate) async fn sync_gapless_next(state: &AppState, app: &AppHandle) {
-    let _ = state.next_gapless_sync_id();
-    *state.prefetched_stream_info.lock().await = None;
-    let _ = state.audio.clear_gapless_queue();
-    let active = matches!(
-        state.playback.lock().await.status,
-        PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Buffering(_)
-    );
-    if active {
-        spawn_prefetch_next(app.clone());
-    }
-}
-
 pub(crate) fn spawn_track_metadata_enrichment(
     state: &AppState,
     app: &AppHandle,
@@ -125,76 +110,6 @@ pub(crate) fn spawn_track_metadata_enrichment(
         })
         .await;
     });
-}
-
-pub(crate) fn spawn_prefetch_next(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        let state = app.state::<AppState>();
-        let req_id = state.current_stream_req_id();
-        let sync_id = state.current_gapless_sync_id();
-        let (prefetch, quality) = {
-            let cfg = state.config.read().await;
-            (cfg.prefetch_next, cfg.audio_quality)
-        };
-        if !prefetch {
-            return;
-        }
-        let next = state.queue.lock().await.peek_next().cloned();
-        let Some(track) = next else {
-            return;
-        };
-        let resolved_opt = if let Some(local) = find_local_download_stream(&state, &track.id).await
-        {
-            Some(local)
-        } else {
-            state.resolver.resolve(&track.id, quality).await.ok()
-        };
-        if let Some(resolved) = resolved_opt
-            && state.current_stream_req_id() == req_id
-            && state.current_gapless_sync_id() == sync_id
-            && state.config.read().await.gapless_playback
-        {
-            let still_next = state
-                .queue
-                .lock()
-                .await
-                .peek_next()
-                .is_some_and(|t| t.id == track.id);
-            if still_next {
-                let info = AudioStreamInfo {
-                    codec: resolved.codec.map(|c| c.to_uppercase()),
-                    sample_rate_hz: resolved.sample_rate_hz,
-                    bitrate_kbps: resolved.bitrate_kbps,
-                    channels: None,
-                    output_driver: None,
-                };
-                *state.prefetched_stream_info.lock().await = Some((track.id.clone(), info));
-                let _ = state.audio.append_gapless_url(&resolved.url);
-            }
-        }
-    });
-}
-
-pub(crate) async fn find_local_download_stream(
-    state: &AppState,
-    track_id: &str,
-) -> Option<musick_core::domain::ResolvedStream> {
-    let db_dl = state.db.clone();
-    let tid = track_id.to_string();
-    let done = tokio::task::spawn_blocking(move || db_dl.get_download(&tid))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten()
-        .filter(|d| Path::new(&d.file_path).is_file())?;
-
-    Some(musick_core::domain::ResolvedStream {
-        url: done.file_path,
-        codec: done.codec,
-        bitrate_kbps: done.bitrate_kbps,
-        sample_rate_hz: None,
-        source: musick_core::domain::ResolverSource::NativeInnerTube,
-    })
 }
 
 pub(crate) enum AutoRadioOutcome {

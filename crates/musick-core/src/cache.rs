@@ -9,14 +9,19 @@ use tokio::sync::RwLock;
 struct CacheEntry<V> {
     value: V,
     expires_at: Instant,
-    last_accessed: Instant,
+    access_seq: u64,
+}
+
+struct CacheState<K, V> {
+    map: HashMap<K, CacheEntry<V>>,
+    seq: u64,
 }
 
 /// Bounded, thread-safe TTL + LRU cache shared across catalog, stream, and translation layers.
 pub struct TtlLruCache<K, V> {
     max_entries: usize,
     default_ttl: Duration,
-    inner: Arc<RwLock<HashMap<K, CacheEntry<V>>>>,
+    inner: Arc<RwLock<CacheState<K, V>>>,
 }
 
 impl<K, V> Clone for TtlLruCache<K, V> {
@@ -34,7 +39,10 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlLruCache<K, V> {
         Self {
             max_entries: max_entries.max(1),
             default_ttl,
-            inner: Arc::new(RwLock::new(HashMap::new())),
+            inner: Arc::new(RwLock::new(CacheState {
+                map: HashMap::new(),
+                seq: 0,
+            })),
         }
     }
 
@@ -45,12 +53,14 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlLruCache<K, V> {
     {
         let now = Instant::now();
         let mut guard = self.inner.write().await;
-        if let Some(entry) = guard.get_mut(key) {
+        let next_seq = guard.seq.wrapping_add(1);
+        guard.seq = next_seq;
+        if let Some(entry) = guard.map.get_mut(key) {
             if now < entry.expires_at {
-                entry.last_accessed = now;
+                entry.access_seq = next_seq;
                 return Some(entry.value.clone());
             }
-            guard.remove(key);
+            guard.map.remove(key);
         }
         None
     }
@@ -62,46 +72,59 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlLruCache<K, V> {
     pub async fn put_with_ttl(&self, key: K, value: V, ttl: Duration) {
         let now = Instant::now();
         let mut guard = self.inner.write().await;
-        if guard.len() >= self.max_entries {
-            guard.retain(|_, entry| now < entry.expires_at);
+        let next_seq = guard.seq.wrapping_add(1);
+        guard.seq = next_seq;
+        if guard.map.len() >= self.max_entries {
+            guard.map.retain(|_, entry| now < entry.expires_at);
         }
-        while guard.len() >= self.max_entries {
+        while guard.map.len() >= self.max_entries {
             let Some(oldest_key) = guard
+                .map
                 .iter()
-                .min_by_key(|(_, entry)| entry.last_accessed)
+                .min_by_key(|(_, entry)| entry.access_seq)
                 .map(|(k, _)| k.clone())
             else {
                 break;
             };
-            guard.remove(&oldest_key);
+            guard.map.remove(&oldest_key);
         }
-        guard.insert(
+        guard.map.insert(
             key,
             CacheEntry {
                 value,
                 expires_at: now + ttl,
-                last_accessed: now,
+                access_seq: next_seq,
             },
         );
+    }
+
+    pub async fn remove<Q>(&self, key: &Q)
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.inner.write().await.map.remove(key);
     }
 
     pub async fn retain_keys<F>(&self, mut keep: F)
     where
         F: FnMut(&K) -> bool,
     {
-        self.inner.write().await.retain(|k, _| keep(k));
+        self.inner.write().await.map.retain(|k, _| keep(k));
     }
 
     pub async fn len(&self) -> usize {
-        self.inner.read().await.len()
+        self.inner.read().await.map.len()
     }
 
     pub async fn is_empty(&self) -> bool {
-        self.inner.read().await.is_empty()
+        self.inner.read().await.map.is_empty()
     }
 
     pub async fn clear(&self) {
-        self.inner.write().await.clear();
+        let mut guard = self.inner.write().await;
+        guard.map.clear();
+        guard.seq = 0;
     }
 }
 

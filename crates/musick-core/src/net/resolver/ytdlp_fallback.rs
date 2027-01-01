@@ -92,6 +92,7 @@ pub fn parse_ytdlp_line(line: &str) -> Option<ResolvedStream> {
         bitrate_kbps,
         sample_rate_hz,
         source: ResolverSource::YtDlpFallback,
+        user_agent: None,
     })
 }
 

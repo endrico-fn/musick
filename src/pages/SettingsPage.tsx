@@ -1,5 +1,6 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Download, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useEffect } from "react";
 
 import { api } from "@/api/commands";
 import type { AppConfig, AudioQuality } from "@/api/types";
@@ -7,7 +8,6 @@ import { Button } from "@/components/primitives/Button";
 import { Select } from "@/components/primitives/Select";
 import { SettingsCard, SettingsToggleRow } from "@/components/settings/SettingsSection";
 import { ShortcutsCard } from "@/components/settings/ShortcutsCard";
-import { browseCache } from "@/lib/browse-cache";
 import { formatBytes } from "@/lib/format";
 import { getLanguageOption, TRANSLATE_LANGUAGES } from "@/lib/languages";
 import { CATALOG_REGIONS } from "@/lib/regions";
@@ -28,6 +28,8 @@ export function SettingsPage() {
   const effectiveNativeTitlebar = useSettingsStore((s) => s.effectiveNativeTitlebar);
   const audioDevices = useSettingsStore((s) => s.audioDevices);
   const cacheUsageBytes = useSettingsStore((s) => s.cacheUsageBytes);
+  const downloadsUsageBytes = useSettingsStore((s) => s.downloadsUsageBytes);
+  const hydrateSettings = useSettingsStore((s) => s.hydrate);
   const configDir = useSettingsStore((s) => s.configDir);
   const dataDir = useSettingsStore((s) => s.dataDir);
   const cacheDir = useSettingsStore((s) => s.cacheDir);
@@ -38,6 +40,10 @@ export function SettingsPage() {
   const clearDownloads = useDownloadsStore((s) => s.clearDownloads);
   const refreshLibrary = useLibraryStore((s) => s.refresh);
   const pushToast = useUiStore((s) => s.pushToast);
+
+  useEffect(() => {
+    void hydrateSettings();
+  }, [hydrateSettings]);
 
   const titlebarPendingRestart = effectiveNativeTitlebar !== config.use_native_titlebar;
 
@@ -177,7 +183,6 @@ export function SettingsPage() {
               onValueChange={(nextRegion) => {
                 void updateSetting({ catalog_region: nextRegion }).then((saved) => {
                   if (saved) {
-                    browseCache.clearAll();
                     pushToast(`Catalog region set to ${saved.config.catalog_region}`);
                   }
                 });
@@ -249,7 +254,7 @@ export function SettingsPage() {
               onClick={async () => {
                 try {
                   await clearCaches();
-                  pushToast("Cleared stream, search, and translation caches");
+                  pushToast("Cleared catalog, stream, lyrics, and translation caches");
                 } catch {
                   pushToast("Failed to clear caches", "error");
                 }
@@ -267,7 +272,10 @@ export function SettingsPage() {
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} /> Clear Downloads (
-                {formatBytes(downloads.reduce((s, d) => s + d.size_bytes, 0))})
+                {formatBytes(
+                  downloadsUsageBytes || downloads.reduce((s, d) => s + d.size_bytes, 0),
+                )}
+                )
               </Button>
             ) : null}
           </div>

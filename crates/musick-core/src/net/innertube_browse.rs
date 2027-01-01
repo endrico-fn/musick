@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use crate::domain::{AlbumDetail, ArtistProfile, PlaylistDetail, Track};
 
+use super::global_meta::GlobalMetadataRanker;
 use super::innertube::{BASE_URL, InnerTubeClient};
 use super::parser::{self, merge_artist_releases, merge_artist_top_songs, merge_artist_videos};
 
@@ -79,10 +80,14 @@ impl InnerTubeClient {
         let body = json!({ "context": Self::context(), "browseId": browse_id });
         let resp = self.post_browse(&body).await?;
         let (mut profile, more) = parser::parse_artist_profile_full(&resp, browse_id);
-        self.hydrate_artist_sections(&mut profile, &more).await;
-        self.global_meta()
-            .rerank_artist_top_songs(&profile.name, &mut profile.top_songs)
-            .await;
+        let artist_name = profile.name.clone();
+        let ((), ranked_titles) = tokio::join!(
+            self.hydrate_artist_sections(&mut profile, &more),
+            self.global_meta().fetch_artist_top_titles(&artist_name),
+        );
+        if let Some(titles) = ranked_titles {
+            GlobalMetadataRanker::apply_rerank(&mut profile.top_songs, &titles);
+        }
         self.browse_cache()
             .put_artist(browse_id.to_string(), profile.clone())
             .await;

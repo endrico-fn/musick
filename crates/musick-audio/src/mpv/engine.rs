@@ -19,10 +19,13 @@ struct RawMpvDevice {
     description: String,
 }
 
+const DEFAULT_MPV_UA: &str = "libmpv";
+
 pub struct MpvAudioEngine {
     mpv: Arc<RawMpv>,
     shutdown: Arc<AtomicBool>,
     has_gapless_queued: Arc<AtomicBool>,
+    current_ua: Mutex<String>,
     event_thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -55,8 +58,27 @@ impl MpvAudioEngine {
             mpv,
             shutdown,
             has_gapless_queued,
+            current_ua: Mutex::new(DEFAULT_MPV_UA.to_string()),
             event_thread: Mutex::new(Some(handle)),
         })
+    }
+
+    fn sync_user_agent(&self, user_agent: Option<&str>) {
+        let target = user_agent.unwrap_or(DEFAULT_MPV_UA);
+        let should_set = if let Ok(mut guard) = self.current_ua.lock() {
+            if guard.as_str() == target {
+                false
+            } else {
+                guard.clear();
+                guard.push_str(target);
+                true
+            }
+        } else {
+            true
+        };
+        if should_set {
+            let _ = self.mpv.set_property("user-agent", target);
+        }
     }
 }
 
@@ -79,9 +101,12 @@ fn configure_pure_audio(
     mpv.set_option("gapless-audio", if gapless { "yes" } else { "no" })?;
     mpv.set_option("prefetch-playlist", "yes")?;
     mpv.set_option("cache", "yes")?;
+    let _ = mpv.set_option("cache-pause-initial", "no");
     mpv.set_option("demuxer-max-bytes", "64MiB")?;
     mpv.set_option("demuxer-max-back-bytes", "32MiB")?;
-    mpv.set_option("demuxer-readahead-secs", "45")?;
+    mpv.set_option("demuxer-readahead-secs", "600")?;
+    let _ = mpv.set_option("demuxer-lavf-probesize", "262144");
+    let _ = mpv.set_option("demuxer-lavf-analyzeduration", "0.5");
     mpv.set_option("network-timeout", "15")?;
     if let Err(err) = mpv.set_option(
         "stream-lavf-o",
@@ -134,7 +159,14 @@ impl AudioBackend for MpvAudioEngine {
     }
 
     fn load_url_at(&self, url: &str, start_ms: u64) -> Result<()> {
+        self.load_url_with_ua(url, start_ms, None)
+    }
+
+    fn load_url_with_ua(&self, url: &str, start_ms: u64, user_agent: Option<&str>) -> Result<()> {
         self.has_gapless_queued.store(false, Ordering::SeqCst);
+        if url.starts_with("http") {
+            self.sync_user_agent(user_agent);
+        }
         if start_ms > 0 {
             let start_spec = format!("+{:.3}", start_ms as f64 / 1000.0);
             let _ = self.mpv.set_property("start", &start_spec);
@@ -146,11 +178,27 @@ impl AudioBackend for MpvAudioEngine {
     }
 
     fn append_gapless_url(&self, url: &str) -> Result<()> {
+        self.append_gapless_url_with_ua(url, None)
+    }
+
+    fn append_gapless_url_with_ua(&self, url: &str, user_agent: Option<&str>) -> Result<()> {
+        if url.starts_with("http") {
+            self.sync_user_agent(user_agent);
+        }
         let _ = self.mpv.set_property("start", "none");
         let _ = self.mpv.command(&["playlist-clear"]);
         self.mpv.command(&["loadfile", url, "append"])?;
         self.has_gapless_queued.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    fn advance_gapless_next(&self) -> Result<bool> {
+        if !self.has_gapless_queued.swap(false, Ordering::SeqCst) {
+            return Ok(false);
+        }
+        self.mpv.command(&["playlist-next", "force"])?;
+        let _ = self.mpv.set_property("pause", "no");
+        Ok(true)
     }
 
     fn clear_gapless_queue(&self) -> Result<()> {

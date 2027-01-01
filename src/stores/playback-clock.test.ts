@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Track } from "@/api/types";
 import { useLibraryStore } from "@/stores/library";
-import { getInterpolatedPositionMs, usePlaybackStore } from "@/stores/playback";
+import {
+  getInterpolatedAudioPositionMs,
+  getInterpolatedPositionMs,
+  usePlaybackStore,
+} from "@/stores/playback";
 
 function makeTrack(id: string): Track {
   return {
@@ -53,11 +57,34 @@ describe("playback smooth clock & pendingSeek anti-snapback", () => {
 
     const clamped = getInterpolatedPositionMs({
       status: { kind: "playing" },
-      positionMs: 199_500,
-      positionUpdatedAt: now - 2000,
+      positionMs: 199_700,
+      positionUpdatedAt: now - 600,
       durationMs: 200_000,
     });
     expect(clamped).toBe(200_000);
+  });
+
+  it("caps extrapolation at 400 ms so a stalled progress pump freezes instead of drifting", () => {
+    const now = performance.now();
+    const stalled = getInterpolatedPositionMs({
+      status: { kind: "playing" },
+      positionMs: 10_000,
+      positionUpdatedAt: now - 2_500,
+      durationMs: 200_000,
+    });
+    expect(stalled).toBe(10_400);
+  });
+
+  it("derives the lyric clock from audio-pts instead of time-pos", () => {
+    const now = performance.now();
+    const audioClock = getInterpolatedAudioPositionMs({
+      status: { kind: "playing" },
+      audioPositionMs: 10_000,
+      audioPositionUpdatedAt: now - 200,
+      durationMs: 200_000,
+    });
+    expect(audioClock).toBeGreaterThanOrEqual(10_150);
+    expect(audioClock).toBeLessThan(10_500);
   });
 
   it("ignores stale pre-seek progress ticks while pendingSeek is active", () => {

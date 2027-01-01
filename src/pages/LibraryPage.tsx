@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { Heart, Play, Plus, Upload } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "@/api/commands";
 import { AlbumCard } from "@/components/media/AlbumCard";
@@ -43,11 +43,10 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
   const q = filterText.trim().toLowerCase();
 
   useEffect(() => {
-    void activeTrackId;
     if (tab === "history") {
       void refresh();
     }
-  }, [tab, activeTrackId, refresh]);
+  }, [tab, refresh]);
 
   const filteredHistory = useMemo(
     () =>
@@ -74,6 +73,13 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
   const filteredArtists = useMemo(
     () => (q ? followedArtists.filter((a) => a.name.toLowerCase().includes(q)) : followedArtists),
     [followedArtists, q],
+  );
+
+  const handlePlayHistory = useCallback(
+    (idx: number) => {
+      void api.playTracks(filteredHistory, idx, false, "History");
+    },
+    [filteredHistory],
   );
 
   const handleImportM3u8 = async () => {
@@ -266,7 +272,7 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
               tracks={filteredHistory}
               activeTrackId={activeTrackId}
               keyPrefix="hist-"
-              onPlayTrack={(idx) => void api.playTracks(filteredHistory, idx, false, "History")}
+              onPlayTrack={handlePlayHistory}
             />
           </div>
         )

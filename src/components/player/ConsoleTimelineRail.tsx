@@ -20,7 +20,6 @@ export function ConsoleTimelineRail({
   const isConnecting = usePlaybackStore(
     (s) => s.status.kind === "loading" || s.status.kind === "buffering",
   );
-  const basePositionMs = usePlaybackStore((s) => s.positionMs);
   const durationMs = usePlaybackStore((s) => s.durationMs);
 
   const railRef = useRef<HTMLDivElement>(null);
@@ -31,27 +30,46 @@ export function ConsoleTimelineRail({
   const interactive = hasTrack && durationMs > 0;
 
   useEffect(() => {
-    const paintRatio = (ms: number) => {
+    const paintRatio = (ms: number, dur: number) => {
       if (!fillRef.current) return;
-      const ratio = durationMs > 0 ? Math.min(1, Math.max(0, ms / durationMs)) : 0;
+      const ratio = dur > 0 ? Math.min(1, Math.max(0, ms / dur)) : 0;
       fillRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      railRef.current?.setAttribute("aria-valuenow", String(Math.round(ms)));
     };
 
+    const initial = usePlaybackStore.getState();
     if (!draggingRef.current) {
-      paintRatio(basePositionMs);
+      paintRatio(getInterpolatedPositionMs(initial), initial.durationMs);
     }
 
-    if (!isPlaying || !active || durationMs <= 0) return;
+    const unsub = usePlaybackStore.subscribe((state, prev) => {
+      if (draggingRef.current) return;
+      if (
+        state.positionMs !== prev.positionMs ||
+        state.durationMs !== prev.durationMs ||
+        state.track?.id !== prev.track?.id
+      ) {
+        paintRatio(getInterpolatedPositionMs(state), state.durationMs);
+      }
+    });
+
+    if (!isPlaying || !active || durationMs <= 0) {
+      return unsub;
+    }
     let rafId = 0;
     const tick = () => {
       if (!draggingRef.current) {
-        paintRatio(getInterpolatedPositionMs(usePlaybackStore.getState()));
+        const s = usePlaybackStore.getState();
+        paintRatio(getInterpolatedPositionMs(s), s.durationMs);
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, active, basePositionMs, durationMs]);
+    return () => {
+      unsub();
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isPlaying, active, durationMs]);
 
   const computeFromEvent = (
     e: PointerEvent<HTMLDivElement>,
@@ -80,7 +98,7 @@ export function ConsoleTimelineRail({
       aria-label="Playback timeline"
       aria-valuemin={0}
       aria-valuemax={Math.max(durationMs, 0)}
-      aria-valuenow={Math.round(basePositionMs)}
+      aria-valuenow={0}
       onPointerDown={(e) => {
         if (!interactive) return;
         const hit = computeFromEvent(e);
@@ -145,21 +163,29 @@ export function ConsoleTimelineRail({
 
 export function ConsoleTimeReadout({ active = true }: { active?: boolean }) {
   const isPlaying = usePlaybackStore((s) => s.status.kind === "playing");
-  const basePositionMs = usePlaybackStore((s) => s.positionMs);
   const durationMs = usePlaybackStore((s) => s.durationMs);
-  const [shownSec, setShownSec] = useState(() => Math.floor(basePositionMs / 1000));
+  const [shownSec, setShownSec] = useState(() =>
+    Math.floor(getInterpolatedPositionMs(usePlaybackStore.getState()) / 1000),
+  );
 
   useEffect(() => {
-    setShownSec(Math.floor(basePositionMs / 1000));
-  }, [basePositionMs]);
-
-  useEffect(() => {
-    if (!isPlaying || !active) return;
-    const id = window.setInterval(() => {
+    const sync = () => {
       const next = Math.floor(getInterpolatedPositionMs(usePlaybackStore.getState()) / 1000);
       setShownSec((prev) => (prev === next ? prev : next));
-    }, 350);
-    return () => window.clearInterval(id);
+    };
+    sync();
+    const unsub = usePlaybackStore.subscribe((state, prev) => {
+      if (state.positionMs !== prev.positionMs || state.track?.id !== prev.track?.id) {
+        const next = Math.floor(getInterpolatedPositionMs(state) / 1000);
+        setShownSec((p) => (p === next ? p : next));
+      }
+    });
+    if (!isPlaying || !active) return unsub;
+    const id = window.setInterval(sync, 350);
+    return () => {
+      unsub();
+      window.clearInterval(id);
+    };
   }, [isPlaying, active]);
 
   return (

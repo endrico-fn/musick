@@ -1,5 +1,3 @@
-import { m } from "motion/react";
-
 import { cn } from "@/lib/cn";
 
 type SpinnerSize = "xs" | "sm" | "md" | "lg";
@@ -11,16 +9,9 @@ const SIZE_CLASSES: Record<SpinnerSize, string> = {
   lg: "h-5 w-5",
 };
 
-const SPIN_TRANSITION = {
-  repeat: Number.POSITIVE_INFINITY,
-  ease: "linear" as const,
-  duration: 0.72,
-};
-
 /**
- * Precision ring spinner driven by `motion/react` on a GPU-composited HTML layer.
- * Uses a clean 100-degree arc over a subtle track ring so it stays crisp and fluid
- * across WebKitGTK (Linux) and WebView2 (Windows).
+ * Precision ring spinner driven by pure CSS compositor rotation so it stays crisp
+ * and zero-JS-overhead across WebKitGTK (Linux) and WebView2 (Windows).
  */
 export function Spinner({
   size = "md",
@@ -32,13 +23,11 @@ export function Spinner({
   label?: string;
 }) {
   return (
-    <m.span
+    <span
       role="status"
       aria-label={label}
-      animate={{ rotate: 360 }}
-      transition={SPIN_TRANSITION}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center will-change-transform",
+        "inline-flex shrink-0 animate-[spin_0.72s_linear_infinite] items-center justify-center",
         SIZE_CLASSES[size],
         className,
       )}
@@ -62,6 +51,6 @@ export function Spinner({
           strokeDasharray="16 42"
         />
       </svg>
-    </m.span>
+    </span>
   );
 }

@@ -11,9 +11,9 @@ use super::ffi::{
     MPV_FORMAT_INT64, MPV_FORMAT_STRING, MpvPolledEvent, RawMpv,
 };
 use super::observed_state::{
-    LoadPhase, ObservedState, PROGRESS_THROTTLE, PROP_AO, PROP_BITRATE, PROP_BUFFERING,
-    PROP_CHANNELS, PROP_CODEC, PROP_DURATION, PROP_IDLE, PROP_PAUSE, PROP_PAUSED_CACHE,
-    PROP_SAMPLERATE, PROP_TIME_POS,
+    LoadPhase, ObservedState, PROGRESS_THROTTLE, PROP_AO, PROP_AUDIO_PTS, PROP_BITRATE,
+    PROP_BUFFERING, PROP_CHANNELS, PROP_CODEC, PROP_DURATION, PROP_IDLE, PROP_PAUSE,
+    PROP_PAUSED_CACHE, PROP_SAMPLERATE, PROP_TIME_POS,
 };
 
 pub fn register_observed_properties(mpv: &RawMpv) {
@@ -23,6 +23,7 @@ pub fn register_observed_properties(mpv: &RawMpv) {
         (PROP_PAUSED_CACHE, "paused-for-cache", MPV_FORMAT_FLAG),
         (PROP_BUFFERING, "cache-buffering-state", MPV_FORMAT_INT64),
         (PROP_TIME_POS, "time-pos", MPV_FORMAT_DOUBLE),
+        (PROP_AUDIO_PTS, "audio-pts", MPV_FORMAT_DOUBLE),
         (PROP_DURATION, "duration", MPV_FORMAT_DOUBLE),
         (PROP_CODEC, "audio-codec-name", MPV_FORMAT_STRING),
         (PROP_SAMPLERATE, "audio-params/samplerate", MPV_FORMAT_INT64),
@@ -83,6 +84,7 @@ pub fn run_event_loop(
             MpvPolledEvent::EndFile { reason, error } => {
                 if reason == MPV_END_FILE_REASON_ERROR {
                     let _ = mpv.set_property("start", "none");
+                    let _ = mpv.command(&["playlist-clear"]);
                 }
                 handle_end_file(reason, error, tx, has_gapless_queued);
             }

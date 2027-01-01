@@ -16,9 +16,6 @@ import { useUiStore } from "@/stores/ui";
 
 export function PlayerPage() {
   const track = usePlaybackStore((s) => s.track);
-  const status = usePlaybackStore((s) => s.status);
-  const streamInfo = usePlaybackStore((s) => s.streamInfo);
-  const queue = usePlaybackStore((s) => s.queue);
   const isOffline = useDownloadsStore((s) => (track ? s.downloadedIds.has(track.id) : false));
 
   const navigate = useNavigationStore((s) => s.navigate);
@@ -104,7 +101,7 @@ export function PlayerPage() {
           </div>
         </div>
 
-        <PlayerStageControls track={track} status={status} queue={queue} streamInfo={streamInfo} />
+        <PlayerStageControls track={track} />
       </div>
     </div>
   );

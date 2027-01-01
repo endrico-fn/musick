@@ -11,7 +11,12 @@ import type {
   TranslatedLyrics,
 } from "@/api/types";
 import { getLanguageOption } from "@/lib/languages";
+import { clampLyricsOffset, loadLyricsOffset, saveLyricsOffset } from "@/lib/lyrics-offset";
 import { useSettingsStore } from "@/stores/settings";
+
+import { nowMs } from "./playback-clock";
+
+export { getInterpolatedAudioPositionMs, getInterpolatedPositionMs } from "./playback-clock";
 
 interface PendingSeek {
   targetMs: number;
@@ -23,6 +28,8 @@ interface PlaybackStore {
   track: Track | null;
   positionMs: number;
   positionUpdatedAt: number;
+  audioPositionMs: number;
+  audioPositionUpdatedAt: number;
   durationMs: number;
   pendingSeek: PendingSeek | null;
   volume: number;
@@ -38,7 +45,7 @@ interface PlaybackStore {
   translateError: string | null;
   hydrate: () => Promise<void>;
   applyState: (payload: PlaybackStatePayload) => void;
-  applyProgress: (positionMs: number, durationMs: number) => void;
+  applyProgress: (positionMs: number, durationMs: number, audioPositionMs?: number) => void;
   setPendingSeek: (targetMs: number) => void;
   applyStreamInfo: (info: AudioStreamInfo) => void;
   applyQueue: (queue: QueueSnapshot) => void;
@@ -68,23 +75,8 @@ const EMPTY_QUEUE: QueueSnapshot = {
 let lyricsReqSeq = 0;
 let translateReqSeq = 0;
 
-function nowMs(): number {
-  return typeof performance !== "undefined" ? performance.now() : Date.now();
-}
-
 function normalizeLangKey(lang: string): string {
   return lang.trim().toLowerCase();
-}
-
-export function getInterpolatedPositionMs(
-  state: Pick<PlaybackStore, "status" | "positionMs" | "positionUpdatedAt" | "durationMs">,
-): number {
-  if (state.status.kind !== "playing") {
-    return state.positionMs;
-  }
-  const elapsed = Math.max(0, nowMs() - state.positionUpdatedAt);
-  const interpolated = state.positionMs + Math.min(elapsed, 2500);
-  return state.durationMs > 0 ? Math.min(interpolated, state.durationMs) : interpolated;
 }
 
 export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
@@ -92,6 +84,8 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   track: null,
   positionMs: 0,
   positionUpdatedAt: nowMs(),
+  audioPositionMs: 0,
+  audioPositionUpdatedAt: nowMs(),
   durationMs: 0,
   pendingSeek: null,
   volume: 0.85,
@@ -126,11 +120,14 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
         lyricsReqSeq += 1;
         translateReqSeq += 1;
       }
+      const now = nowMs();
       return {
         status: payload.status,
         track: payload.track,
         positionMs: payload.position_ms,
-        positionUpdatedAt: nowMs(),
+        positionUpdatedAt: now,
+        audioPositionMs: payload.audio_position_ms ?? payload.position_ms,
+        audioPositionUpdatedAt: now,
         durationMs: payload.duration_ms,
         pendingSeek: changed ? null : prev.pendingSeek,
         volume: payload.volume,
@@ -140,7 +137,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
           ? {
               lyrics: null,
               lyricsLoading: false,
-              lyricsOffsetMs: 0,
+              lyricsOffsetMs: payload.track ? loadLyricsOffset(payload.track.id) : 0,
               translatedLyrics: null,
               translating: false,
               translateError: null,
@@ -149,7 +146,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       };
     }),
 
-  applyProgress: (positionMs, durationMs) =>
+  applyProgress: (positionMs, durationMs, audioPositionMs) =>
     set((prev) => {
       const now = nowMs();
       if (prev.pendingSeek) {
@@ -162,6 +159,8 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       return {
         positionMs,
         positionUpdatedAt: now,
+        audioPositionMs: audioPositionMs ?? positionMs,
+        audioPositionUpdatedAt: now,
         durationMs,
         pendingSeek: null,
       };
@@ -172,6 +171,8 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     set({
       positionMs: targetMs,
       positionUpdatedAt: now,
+      audioPositionMs: targetMs,
+      audioPositionUpdatedAt: now,
       pendingSeek: { targetMs, expiresAt: now + 900 },
     });
   },
@@ -197,12 +198,18 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     }
   },
 
-  nudgeLyricsOffset: (deltaMs) =>
-    set((s) => ({
-      lyricsOffsetMs: Math.max(-2500, Math.min(2500, s.lyricsOffsetMs + deltaMs)),
-    })),
+  nudgeLyricsOffset: (deltaMs) => {
+    const next = clampLyricsOffset(get().lyricsOffsetMs + deltaMs);
+    const trackId = get().track?.id;
+    if (trackId) saveLyricsOffset(trackId, next);
+    set({ lyricsOffsetMs: next });
+  },
 
-  resetLyricsOffset: () => set({ lyricsOffsetMs: 0 }),
+  resetLyricsOffset: () => {
+    const trackId = get().track?.id;
+    if (trackId) saveLyricsOffset(trackId, 0);
+    set({ lyricsOffsetMs: 0 });
+  },
 
   retryLyrics: async () => {
     const active = get().track;

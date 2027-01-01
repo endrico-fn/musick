@@ -1,19 +1,21 @@
 mod cache;
+mod format_select;
 mod hls;
 mod native_player;
 mod profiles;
 mod visitor;
 mod ytdlp_fallback;
 
+pub use self::format_select::select_best_audio_stream;
 pub use self::hls::select_audio_hls_playlist;
-pub use self::native_player::select_best_audio_stream;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use tokio::sync::RwLock;
+use anyhow::{Result, anyhow};
+use tokio::sync::{RwLock, broadcast};
 use tracing::{debug, warn};
 
 use crate::cache::TtlLruCache;
@@ -27,11 +29,30 @@ use self::visitor::VisitorDataCache;
 const NATIVE_BOT_COOLDOWN: Duration = Duration::from_secs(300);
 const PER_TRACK_NATIVE_SKIP_TTL: Duration = Duration::from_secs(300);
 
+type InFlightKey = (String, AudioQuality);
+type InFlightMap = HashMap<InFlightKey, broadcast::Sender<Result<ResolvedStream, String>>>;
+
+struct InFlightGuard {
+    map: Arc<StdMutex<InFlightMap>>,
+    key: Option<InFlightKey>,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take()
+            && let Ok(mut guard) = self.map.lock()
+        {
+            guard.remove(&key);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct StreamResolver {
     net: NetClient,
     cache: StreamCache,
     visitor: VisitorDataCache,
+    in_flight: Arc<StdMutex<InFlightMap>>,
     native_cooldown_until: Arc<RwLock<Option<Instant>>>,
     native_skip_ids: TtlLruCache<String, ()>,
     ytdlp_candidates: Vec<PathBuf>,
@@ -55,17 +76,53 @@ impl StreamResolver {
             net,
             cache: StreamCache::new(),
             visitor: VisitorDataCache::new(),
+            in_flight: Arc::new(StdMutex::new(HashMap::new())),
             native_cooldown_until: Arc::new(RwLock::new(None)),
             native_skip_ids: TtlLruCache::new(64, PER_TRACK_NATIVE_SKIP_TTL),
             ytdlp_candidates: candidates,
         }
     }
 
+    pub async fn warm_visitor_data(&self) {
+        let _ = self.visitor.get_or_fetch(&self.net).await;
+    }
+
     pub async fn resolve(&self, video_id: &str, quality: AudioQuality) -> Result<ResolvedStream> {
         if let Some(hit) = self.cache.get(video_id, quality).await {
             return Ok(hit);
         }
-        self.resolve_fresh(video_id, quality).await
+
+        let key = (video_id.to_string(), quality);
+        let maybe_rx = self.in_flight.lock().ok().and_then(|mut map| {
+            if let Some(tx) = map.get(&key) {
+                Some(tx.subscribe())
+            } else {
+                let (tx, _) = broadcast::channel(1);
+                map.insert(key.clone(), tx);
+                None
+            }
+        });
+
+        if let Some(mut rx) = maybe_rx {
+            return match rx.recv().await {
+                Ok(Ok(stream)) => Ok(stream),
+                Ok(Err(msg)) => Err(anyhow!(msg)),
+                Err(_) => self.resolve_fresh(video_id, quality).await,
+            };
+        }
+
+        let mut guard = InFlightGuard {
+            map: Arc::clone(&self.in_flight),
+            key: Some(key.clone()),
+        };
+        let res = self.resolve_fresh(video_id, quality).await;
+        if let Some(k) = guard.key.take()
+            && let Ok(mut map) = self.in_flight.lock()
+            && let Some(tx) = map.remove(&k)
+        {
+            let _ = tx.send(res.as_ref().cloned().map_err(ToString::to_string));
+        }
+        res
     }
 
     pub async fn resolve_fresh(
@@ -137,21 +194,6 @@ impl StreamResolver {
         quality: AudioQuality,
         stream: ResolvedStream,
     ) -> ResolvedStream {
-        if quality == AudioQuality::Best
-            && stream.codec.as_deref() != Some("opus")
-            && let Ok(opus) =
-                ytdlp_fallback::resolve_via_ytdlp(video_id, quality, &self.ytdlp_candidates).await
-        {
-            debug!(
-                video_id,
-                codec = ?opus.codec,
-                bitrate_kbps = ?opus.bitrate_kbps,
-                "upgraded Best quality stream to Opus via yt-dlp"
-            );
-            self.cache.put(video_id, quality, opus.clone()).await;
-            return opus;
-        }
-
         debug!(
             video_id,
             codec = ?stream.codec,

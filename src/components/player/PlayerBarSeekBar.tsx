@@ -18,34 +18,46 @@ export function PlayerBarSeekBar({
   const isConnecting = usePlaybackStore(
     (s) => s.status.kind === "loading" || s.status.kind === "buffering",
   );
-  const basePositionMs = usePlaybackStore((s) => s.positionMs);
   const durationMs = usePlaybackStore((s) => s.durationMs);
 
-  const [displayMs, setDisplayMs] = useState(basePositionMs);
+  const [displayMs, setDisplayMs] = useState(() =>
+    getInterpolatedPositionMs(usePlaybackStore.getState()),
+  );
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   const [hoverPreview, setHoverPreview] = useState<{ ratio: number; ms: number } | null>(null);
   const trackWrapRef = useRef<HTMLDivElement>(null);
   const cachedRectRef = useRef<DOMRect | null>(null);
 
   useEffect(() => {
-    setDisplayMs(basePositionMs);
-  }, [basePositionMs]);
-
-  useEffect(() => {
-    if (!isPlaying || !active) return;
-    let rafId = 0;
     let lastBucket = Math.floor(getInterpolatedPositionMs(usePlaybackStore.getState()) / 250);
-    const tick = () => {
+    setDisplayMs(getInterpolatedPositionMs(usePlaybackStore.getState()));
+
+    const unsub = usePlaybackStore.subscribe((state, prev) => {
+      if (
+        state.track?.id !== prev.track?.id ||
+        state.status.kind !== prev.status.kind ||
+        (!isPlaying && state.positionMs !== prev.positionMs) ||
+        Math.abs(state.positionMs - prev.positionMs) > 600
+      ) {
+        const nextMs = getInterpolatedPositionMs(state);
+        lastBucket = Math.floor(nextMs / 250);
+        setDisplayMs(nextMs);
+      }
+    });
+
+    if (!isPlaying || !active) return unsub;
+    const id = window.setInterval(() => {
       const nextMs = getInterpolatedPositionMs(usePlaybackStore.getState());
       const bucket = Math.floor(nextMs / 250);
       if (bucket !== lastBucket) {
         lastBucket = bucket;
         setDisplayMs(nextMs);
       }
-      rafId = window.requestAnimationFrame(tick);
+    }, 250);
+    return () => {
+      unsub();
+      window.clearInterval(id);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, active]);
 
   const shownPos = scrubMs ?? displayMs;
@@ -100,7 +112,7 @@ export function PlayerBarSeekBar({
         {activeTooltip ? (
           <span
             style={{ left: `${tooltipLeftPct}%` }}
-            className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-sm border border-border-strong bg-bg-elevated/95 px-1.5 py-0.5 font-mono text-meta tabular-nums text-text-primary shadow-lg backdrop-blur-md"
+            className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-sm border border-border-strong bg-bg-elevated px-1.5 py-0.5 font-mono text-meta tabular-nums text-text-primary shadow-lg"
           >
             {formatMs(activeTooltip.ms)}
           </span>

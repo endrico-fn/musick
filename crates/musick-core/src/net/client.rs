@@ -38,6 +38,9 @@ impl NetClient {
             .pool_max_idle_per_host(12)
             .pool_idle_timeout(Duration::from_secs(90))
             .tcp_keepalive(Duration::from_secs(60))
+            .http2_keep_alive_interval(Duration::from_secs(30))
+            .http2_keep_alive_while_idle(true)
+            .http2_adaptive_window(true)
             .build()
             .context("failed to build cookie-less HTTP client")?;
 
@@ -154,6 +157,25 @@ impl NetClient {
         url: &str,
         cancel: Option<&CancellationToken>,
     ) -> Result<Value> {
+        self.get_json_inner(url, None, cancel).await
+    }
+
+    /// GET with request-scoped headers (e.g. LRCLIB client identification).
+    pub async fn get_json_with_headers(
+        &self,
+        url: &str,
+        headers: HeaderMap,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Value> {
+        self.get_json_inner(url, Some(headers), cancel).await
+    }
+
+    async fn get_json_inner(
+        &self,
+        url: &str,
+        extra_headers: Option<HeaderMap>,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Value> {
         let mut last_err = None;
 
         for attempt in 0..MAX_ATTEMPTS {
@@ -163,7 +185,11 @@ impl NetClient {
 
             let send_res = {
                 let _permit = self.api_semaphore.acquire().await?;
-                send_with_cancel(self.http.get(url), cancel).await?
+                let mut req = self.http.get(url);
+                if let Some(ref hdrs) = extra_headers {
+                    req = req.headers(hdrs.clone());
+                }
+                send_with_cancel(req, cancel).await?
             };
 
             match send_res {
@@ -176,10 +202,16 @@ impl NetClient {
                         return Err(anyhow!("not found (404)"));
                     }
                     if status.is_server_error() || status.as_u16() == 429 {
+                        let retry_after = parse_retry_after(&resp);
                         last_err = Some(anyhow!("HTTP {status} from {url}"));
-                    } else {
-                        return Err(anyhow!("HTTP {status} from {url}"));
+                        if attempt + 1 < MAX_ATTEMPTS {
+                            let delay = retry_after
+                                .unwrap_or_else(|| Duration::from_millis(250 * (1u64 << attempt)));
+                            sleep_with_cancel(delay.min(Duration::from_secs(5)), cancel).await?;
+                        }
+                        continue;
                     }
+                    return Err(anyhow!("HTTP {status} from {url}"));
                 }
                 Err(err) => last_err = Some(err.into()),
             }
@@ -206,9 +238,9 @@ impl NetClient {
         resp.text().await.context("invalid UTF-8 text response")
     }
 
-    /// Verifies that the media CDN accepts an un-ranged GET (matching libmpv/FFmpeg's actual open
+    /// Verifies that the media CDN accepts an un-ranged GET (matching `libmpv`/`FFmpeg`'s actual open
     /// request). Sending `Range: bytes=0-0` produces false-positive HTTP 206 on PO-token-gated
-    /// streams that subsequently fail with HTTP 403 (`err_code=-13`) in libmpv.
+    /// streams that subsequently fail with HTTP 403 (`err_code=-13`) in `libmpv`.
     pub async fn probe_stream_open(&self, url: &str, user_agent: Option<&str>) -> bool {
         let Ok(_permit) = self.media_semaphore.acquire().await else {
             return false;
@@ -239,6 +271,16 @@ async fn send_with_cancel(
         },
         None => Ok(req.send().await),
     }
+}
+
+fn parse_retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    let raw = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?;
+    let secs = raw.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs))
 }
 
 async fn sleep_with_cancel(delay: Duration, cancel: Option<&CancellationToken>) -> Result<()> {

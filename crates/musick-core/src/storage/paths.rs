@@ -106,9 +106,14 @@ impl AppPaths {
         fs::create_dir_all(&self.config_dir)?;
         fs::create_dir_all(&self.data_dir)?;
         fs::create_dir_all(&self.cache_dir)?;
+        fs::create_dir_all(self.catalog_cache_dir())?;
         fs::create_dir_all(&self.state_dir)?;
         fs::create_dir_all(self.downloads_dir())?;
         Ok(())
+    }
+
+    pub fn catalog_cache_dir(&self) -> PathBuf {
+        self.cache_dir.join("catalog")
     }
 
     pub fn config_file(&self) -> PathBuf {

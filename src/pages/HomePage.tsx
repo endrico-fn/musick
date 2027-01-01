@@ -1,8 +1,7 @@
 import { Globe, Play, RefreshCw, Shuffle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/commands";
-import type { HomeFeed, HomeShelfItem } from "@/api/types";
+import type { HomeShelfItem } from "@/api/types";
 import { AlbumCard } from "@/components/media/AlbumCard";
 import { HomeQuickResume } from "@/components/media/HomeQuickResume";
 import { HomeTrendingGrid } from "@/components/media/HomeTrendingGrid";
@@ -13,16 +12,12 @@ import { RemotePlaylistCard } from "@/components/media/RemotePlaylistCard";
 import { Button } from "@/components/primitives/Button";
 import { HomeFeedSkeleton } from "@/components/primitives/Skeleton";
 import { browseCache } from "@/lib/browse-cache";
-import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { useCachedQuery } from "@/lib/use-cached-query";
 import { useLibraryStore } from "@/stores/library";
 import { type Route, useNavigationStore } from "@/stores/navigation";
 import { usePlaybackStore } from "@/stores/playback";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
-
-export function clearHomeFeedCache(): void {
-  browseCache.clearAll();
-}
 
 function renderShelfItem(item: HomeShelfItem, navigate: (r: Route) => void) {
   if (item.kind === "album") {
@@ -63,45 +58,26 @@ export function HomePage() {
   const catalogRegion = useSettingsStore((s) => s.config.catalog_region || "US");
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const initialCache = browseCache.getHome();
-  const [feed, setFeed] = useState<HomeFeed | null>(initialCache);
-  const [loading, setLoading] = useState(!initialCache);
-  const showSkeleton = useDelayedFlag(loading && !feed, 110);
-  const reqSeqRef = useRef(0);
-  const mountedRef = useRef(true);
+  const {
+    data: feed,
+    loading,
+    showSkeleton,
+    load,
+  } = useCachedQuery({
+    cacheKey: `home:${catalogRegion}`,
+    readCache: () => browseCache.getHome(catalogRegion),
+    writeCache: (data) => browseCache.setHome(data, catalogRegion),
+    fetcher: ({ force }) => api.getHomeFeed(force),
+  });
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const loadFeed = useCallback(
-    async (forceRefresh = false) => {
-      const seq = ++reqSeqRef.current;
-      setLoading(true);
-      try {
-        const data = await api.getHomeFeed(forceRefresh);
-        if (!mountedRef.current || seq !== reqSeqRef.current) return;
-        browseCache.setHome(data);
-        setFeed(data);
-        if (forceRefresh) pushToast("Refreshed global charts & releases");
-      } catch {
-        if (!mountedRef.current || seq !== reqSeqRef.current) return;
-        setFeed((prev) => prev ?? { quick_picks: [], shelves: [], mood_chips: [], moods: [] });
-        pushToast("Unable to load global feed", "error");
-      } finally {
-        if (mountedRef.current && seq === reqSeqRef.current) setLoading(false);
-      }
-    },
-    [pushToast],
-  );
-
-  useEffect(() => {
-    void catalogRegion;
-    if (!browseCache.getHome()) void loadFeed(false);
-  }, [loadFeed, catalogRegion]);
+  const loadFeed = async (forceRefresh = false) => {
+    const res = await load({ force: forceRefresh });
+    if (res && forceRefresh) {
+      pushToast("Refreshed global charts & releases");
+    } else if (!res) {
+      pushToast("Unable to load global feed", "error");
+    }
+  };
 
   const topTracks = feed?.quick_picks ?? [];
   const trendingTracks = topTracks.slice(0, 12);

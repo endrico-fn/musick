@@ -147,12 +147,14 @@ export interface LocalPlaylist {
 export interface LyricWord {
   time_ms: number;
   text: string;
+  end_ms?: number;
 }
 
 export interface LyricLine {
   time_ms: number;
   text: string;
   words?: LyricWord[];
+  end_ms?: number;
 }
 
 export interface Lyrics {
@@ -229,6 +231,8 @@ export interface PlaybackStatePayload {
   status: PlaybackStatus;
   track: Track | null;
   position_ms: number;
+  /** mpv `audio-pts`: playback position corrected for audio output latency. */
+  audio_position_ms: number;
   duration_ms: number;
   volume: number;
   muted: boolean;
@@ -237,6 +241,8 @@ export interface PlaybackStatePayload {
 
 export interface ProgressPayload {
   position_ms: number;
+  /** mpv `audio-pts`: playback position corrected for audio output latency. */
+  audio_position_ms: number;
   duration_ms: number;
 }
 

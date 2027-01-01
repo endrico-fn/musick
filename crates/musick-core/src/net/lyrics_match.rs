@@ -58,8 +58,18 @@ pub(crate) fn select_best_lrclib_match<'a>(
             };
         }
 
+        let has_word_sync = item
+            .get("hasWordSync")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || item
+                .get("lyricsfile")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty());
         let synced_bonus = if has_synced { 60 } else { 0 };
-        let total = title_score * 30 + artist_score * 20 + synced_bonus + dur_bonus;
+        let word_sync_bonus = if has_word_sync { 45 } else { 0 };
+        let total =
+            title_score * 30 + artist_score * 20 + synced_bonus + word_sync_bonus + dur_bonus;
         if best.is_none_or(|(best_score, _)| total > best_score) {
             best = Some((total, item));
         }

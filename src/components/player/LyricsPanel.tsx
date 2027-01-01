@@ -1,8 +1,8 @@
-import { AnimatePresence, m } from "motion/react";
 import { useMemo } from "react";
 
 import { api } from "@/api/commands";
 import { LyricsSkeleton } from "@/components/primitives/Skeleton";
+import { cn } from "@/lib/cn";
 import { DEFAULT_TRANSLATE_LANG, getLanguageOption, isSameLanguage } from "@/lib/languages";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { usePlaybackStore } from "@/stores/playback";
@@ -13,7 +13,21 @@ import { KineticLyricsView } from "./KineticLyricsView";
 import { ScriptLyricsView } from "./ScriptLyricsView";
 import { StageUpNextView } from "./StageUpNextView";
 
-const PANE_EASE = [0.22, 1, 0.36, 1] as const;
+type PaneId = "script" | "kinetic" | "upnext";
+
+const PANE_ORDER: Record<PaneId, number> = {
+  script: 0,
+  kinetic: 1,
+  upnext: 2,
+};
+
+function paneLayerClass(id: PaneId, activeId: PaneId): string {
+  if (id === activeId) {
+    return "z-10 opacity-100 translate-x-0 pointer-events-auto";
+  }
+  const offset = PANE_ORDER[id] < PANE_ORDER[activeId] ? "-translate-x-2" : "translate-x-2";
+  return `z-0 opacity-0 ${offset} pointer-events-none`;
+}
 
 export function LyricsPanel() {
   const track = usePlaybackStore((s) => s.track);
@@ -59,58 +73,71 @@ export function LyricsPanel() {
     void api.seekMs(ms);
   };
 
-  let viewKey: string;
-  let content: React.ReactNode;
+  const hasPlayableLyrics = Boolean(lyrics && !lyrics.instrumental);
 
-  if (stageRightPane === "upnext") {
-    viewKey = "stage-upnext-manual";
-    content = <StageUpNextView reason="manual" />;
-  } else if (loading) {
-    viewKey = "stage-loading";
-    content = showSkeleton ? <LyricsSkeleton /> : <div className="h-full" />;
-  } else if (!lyrics) {
-    viewKey = "stage-upnext-unavailable";
-    content = <StageUpNextView reason="unavailable" onRetryLyrics={() => void retryLyrics()} />;
-  } else if (lyrics.instrumental) {
-    viewKey = "stage-upnext-instrumental";
-    content = <StageUpNextView reason="instrumental" />;
-  } else if (mode === "kinetic") {
-    viewKey = "stage-kinetic";
-    content = (
-      <KineticLyricsView
-        synced={lyrics.synced}
-        plainLines={plainLines}
-        translatedSynced={translatedSynced}
-        translatedPlain={translatedPlain}
-        onSeekMs={handleSeekMs}
-      />
-    );
-  } else {
-    viewKey = "stage-script";
-    content = (
-      <ScriptLyricsView
-        synced={lyrics.synced}
-        plainLines={plainLines}
-        translatedSynced={translatedSynced}
-        translatedPlain={translatedPlain}
-        onSeekMs={handleSeekMs}
-      />
-    );
+  if (!hasPlayableLyrics) {
+    if (stageRightPane === "upnext") {
+      return <StageUpNextView reason="manual" />;
+    }
+    if (loading) {
+      return showSkeleton ? <LyricsSkeleton /> : <div className="h-full" />;
+    }
+    if (!lyrics) {
+      return <StageUpNextView reason="unavailable" onRetryLyrics={() => void retryLyrics()} />;
+    }
+    return <StageUpNextView reason="instrumental" />;
   }
 
+  const activePane: PaneId = stageRightPane === "upnext" ? "upnext" : mode;
+
   return (
-    <div className="flex h-full flex-col overflow-clip">
-      <AnimatePresence mode="wait" initial={false}>
-        <m.div
-          key={viewKey}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0, transition: { duration: 0.16, ease: PANE_EASE } }}
-          exit={{ opacity: 0, transition: { duration: 0.08, ease: PANE_EASE } }}
-          className="flex min-h-0 flex-1 flex-col overflow-clip"
-        >
-          {content}
-        </m.div>
-      </AnimatePresence>
+    <div className="relative h-full overflow-hidden">
+      <div
+        aria-hidden={activePane !== "script"}
+        inert={activePane !== "script" || undefined}
+        className={cn(
+          "absolute inset-0 flex flex-col overflow-hidden bg-bg-void transition-[opacity,transform] duration-[200ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          paneLayerClass("script", activePane),
+        )}
+      >
+        <ScriptLyricsView
+          synced={lyrics?.synced ?? []}
+          plainLines={plainLines}
+          translatedSynced={translatedSynced}
+          translatedPlain={translatedPlain}
+          active={activePane === "script"}
+          onSeekMs={handleSeekMs}
+        />
+      </div>
+
+      <div
+        aria-hidden={activePane !== "kinetic"}
+        inert={activePane !== "kinetic" || undefined}
+        className={cn(
+          "absolute inset-0 flex flex-col overflow-hidden bg-bg-void transition-[opacity,transform] duration-[200ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          paneLayerClass("kinetic", activePane),
+        )}
+      >
+        <KineticLyricsView
+          synced={lyrics?.synced ?? []}
+          plainLines={plainLines}
+          translatedSynced={translatedSynced}
+          translatedPlain={translatedPlain}
+          active={activePane === "kinetic"}
+          onSeekMs={handleSeekMs}
+        />
+      </div>
+
+      <div
+        aria-hidden={activePane !== "upnext"}
+        inert={activePane !== "upnext" || undefined}
+        className={cn(
+          "absolute inset-0 flex flex-col overflow-hidden bg-bg-void transition-[opacity,transform] duration-[200ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          paneLayerClass("upnext", activePane),
+        )}
+      >
+        <StageUpNextView reason="manual" />
+      </div>
     </div>
   );
 }

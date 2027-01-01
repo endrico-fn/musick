@@ -11,6 +11,7 @@
 
 # Logs & OS artifacts
 *.log
+*.zip
 .DS_Store
 Thumbs.db
 .env

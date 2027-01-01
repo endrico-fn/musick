@@ -1,5 +1,4 @@
 import { ListMusic, Pencil, Play, Plus, Search, Shuffle, Trash2 } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 
 import { api } from "@/api/commands";
@@ -21,8 +20,6 @@ import { formatTrackCount } from "@/lib/format";
 import { useLibraryStore } from "@/stores/library";
 import { useNavigationStore } from "@/stores/navigation";
 import { useUiStore } from "@/stores/ui";
-
-const FILTER_EASE = [0.22, 1, 0.36, 1] as const;
 
 export function SidebarPlaylists({
   collapsed,
@@ -113,28 +110,27 @@ export function SidebarPlaylists({
         </div>
       </div>
 
-      <AnimatePresence initial={false}>
-        {!collapsed && filterOpen ? (
-          <m.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.18, ease: FILTER_EASE }}
-            className="overflow-hidden px-2.5"
-          >
-            <div className="pb-1.5">
-              <input
-                type="text"
-                value={playlistFilter}
-                onChange={(e) => setPlaylistFilter(e.target.value)}
-                placeholder="Filter playlists…"
-                aria-label="Filter sidebar playlists"
-                className="h-7 w-full rounded-md border border-border-subtle bg-bg-void/70 px-2.5 text-meta text-text-primary placeholder:text-text-muted focus:border-border-strong focus:outline-none"
-              />
-            </div>
-          </m.div>
-        ) : null}
-      </AnimatePresence>
+      <div
+        aria-hidden={collapsed || !filterOpen}
+        inert={collapsed || !filterOpen || undefined}
+        className={cn(
+          "grid px-2.5 transition-[grid-template-rows,opacity] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+          !collapsed && filterOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="overflow-hidden">
+          <div className="pb-1.5">
+            <input
+              type="text"
+              value={playlistFilter}
+              onChange={(e) => setPlaylistFilter(e.target.value)}
+              placeholder="Filter playlists…"
+              aria-label="Filter sidebar playlists"
+              className="h-7 w-full rounded-md border border-border-subtle bg-bg-void/70 px-2.5 text-meta text-text-primary placeholder:text-text-muted focus:border-border-strong focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
 
       <ScrollArea className="min-h-0 flex-1 px-2 pb-2">
         <div className="space-y-0.5">

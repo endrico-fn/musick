@@ -84,14 +84,41 @@ pub async fn clear_downloads(state: State<'_, AppState>) -> Result<u64, String> 
 }
 
 fn spawn_single_download(app: AppHandle, track: Track) {
-    emit_dl_state(&app, &track.id, "queued", 0, None);
-    tauri::async_runtime::spawn(async move {
+    {
         let state = app.state::<AppState>();
-        let Ok(_permit) = state.download_sem.acquire().await else {
+        let Ok(mut active) = state.in_flight_downloads.lock() else {
             return;
         };
-        run_download_job(&state, &app, track).await;
+        if !active.insert(track.id.clone()) {
+            return;
+        }
+    }
+    emit_dl_state(&app, &track.id, "queued", 0, None);
+    tauri::async_runtime::spawn(async move {
+        let tid = track.id.clone();
+        let state = app.state::<AppState>();
+        let completed_track = {
+            let Ok(_permit) = state.download_sem.acquire().await else {
+                release_in_flight_download(&state, &tid);
+                return;
+            };
+            run_download_job(&state, &app, track).await
+        };
+        release_in_flight_download(&state, &tid);
+        // Fetch offline lyrics AFTER releasing download_sem so lyrics I/O never stalls audio downloads.
+        if let Some(done_track) = completed_track
+            && let Ok(Some(lyr)) = state.lyrics.fetch_with_cancel(&done_track, None).await
+        {
+            let db_l = state.db.clone();
+            let _ = tokio::task::spawn_blocking(move || db_l.put_cached_lyrics(&lyr)).await;
+        }
     });
+}
+
+fn release_in_flight_download(state: &AppState, track_id: &str) {
+    if let Ok(mut active) = state.in_flight_downloads.lock() {
+        active.remove(track_id);
+    }
 }
 
 async fn resolve_direct_audio(
@@ -101,16 +128,22 @@ async fn resolve_direct_audio(
 ) -> Result<ResolvedStream, String> {
     match state.resolver.resolve(track_id, quality).await {
         Ok(s) if !s.url.contains(".m3u8") => Ok(s),
-        Ok(_) => state
-            .resolver
-            .resolve_fallback(track_id, quality)
-            .await
-            .map_err(|e| e.to_string()),
+        Ok(_) => {
+            let fallback = state
+                .resolver
+                .resolve_fallback(track_id, quality)
+                .await
+                .map_err(|e| e.to_string())?;
+            if fallback.url.contains(".m3u8") {
+                return Err("only HLS playlist streams are available for this track".to_string());
+            }
+            Ok(fallback)
+        }
         Err(err) => Err(err.to_string()),
     }
 }
 
-async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) {
+async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) -> Option<Track> {
     let tid = track.id.clone();
     let db_check = state.db.clone();
     let tid_check = tid.clone();
@@ -123,7 +156,7 @@ async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) {
         && PathBuf::from(&done.file_path).is_file()
     {
         emit_dl_state(app, &tid, "completed", 100, None);
-        return;
+        return None;
     }
 
     emit_dl_state(app, &tid, "downloading", 5, None);
@@ -132,7 +165,7 @@ async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) {
         Ok(s) => s,
         Err(msg) => {
             emit_dl_state(app, &tid, "failed", 0, Some(msg));
-            return;
+            return None;
         }
     };
 
@@ -147,41 +180,63 @@ async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) {
 
     let size_bytes = match state
         .net
-        .download_to_file(&resolved.url, &dest, None, |written, total| {
-            let pct = total
-                .filter(|&t| t > 0)
-                .map_or(50, |t| ((written.saturating_mul(95)) / t).min(98) as u8);
-            if pct >= last_pct.saturating_add(8) {
-                last_pct = pct;
-                emit_dl_state(&app_prog, &tid_prog, "downloading", pct, None);
-            }
-        })
+        .download_to_file(
+            &resolved.url,
+            &dest,
+            resolved.user_agent.as_deref(),
+            None,
+            |written, total| {
+                let pct = total
+                    .filter(|&t| t > 0)
+                    .map_or(50, |t| ((written.saturating_mul(95)) / t).min(98) as u8);
+                if pct >= last_pct.saturating_add(8) {
+                    last_pct = pct;
+                    emit_dl_state(&app_prog, &tid_prog, "downloading", pct, None);
+                }
+            },
+        )
         .await
     {
         Ok(bytes) => bytes,
         Err(err) => {
             emit_dl_state(app, &tid, "failed", 0, Some(err.to_string()));
-            return;
+            return None;
         }
     };
 
-    if let Ok(Some(lyr)) = state.lyrics.fetch_with_cancel(&track, None).await {
-        let db_l = state.db.clone();
-        let _ = tokio::task::spawn_blocking(move || db_l.put_cached_lyrics(&lyr)).await;
-    }
+    persist_downloaded_track(state, app, track, &dest, &resolved, size_bytes).await
+}
 
+async fn persist_downloaded_track(
+    state: &AppState,
+    app: &AppHandle,
+    track: Track,
+    dest: &std::path::Path,
+    resolved: &ResolvedStream,
+    size_bytes: u64,
+) -> Option<Track> {
+    let tid = track.id.clone();
     let db_save = state.db.clone();
     let dest_str = dest.display().to_string();
-    let codec = resolved.codec.map(|c| c.to_uppercase());
+    let codec = resolved.codec.as_deref().map(str::to_uppercase);
     let bitrate = resolved.bitrate_kbps;
+    let track_for_db = track.clone();
     let save_res = tokio::task::spawn_blocking(move || {
-        db_save.put_download(&track, &dest_str, codec.as_deref(), bitrate, size_bytes)
+        db_save.put_download(
+            &track_for_db,
+            &dest_str,
+            codec.as_deref(),
+            bitrate,
+            size_bytes,
+        )
     })
     .await;
 
     if save_res.is_ok_and(|r| r.is_ok()) {
         emit_dl_state(app, &tid, "completed", 100, None);
+        Some(track)
     } else {
+        let _ = tokio::fs::remove_file(dest).await;
         emit_dl_state(
             app,
             &tid,
@@ -189,6 +244,7 @@ async fn run_download_job(state: &AppState, app: &AppHandle, track: Track) {
             0,
             Some("failed to save download record".to_string()),
         );
+        None
     }
 }
 

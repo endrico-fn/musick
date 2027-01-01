@@ -5,6 +5,7 @@ pub mod innertube;
 mod innertube_browse;
 mod innertube_cache;
 mod innertube_links;
+mod innertube_search;
 pub mod lyrics;
 mod lyrics_match;
 pub mod parser;

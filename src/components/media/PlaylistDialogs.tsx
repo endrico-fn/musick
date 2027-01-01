@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import type { LocalPlaylist, Track } from "@/api/types";
 import { Button } from "@/components/primitives/Button";
 import { Dialog, DialogContent } from "@/components/primitives/Dialog";
 import { Input } from "@/components/primitives/Input";
@@ -24,6 +25,9 @@ export function PlaylistDialogs() {
 
 function CreatePlaylistDialog() {
   const tracks = useUiStore((s) => s.createPlaylistTracks);
+  const lastTracksRef = useRef<Track[] | null>(null);
+  if (tracks !== null) lastTracksRef.current = tracks;
+  const displayTracks = tracks ?? lastTracksRef.current;
   const close = useUiStore((s) => s.closeCreatePlaylist);
   const pushToast = useUiStore((s) => s.pushToast);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
@@ -61,8 +65,8 @@ function CreatePlaylistDialog() {
       <DialogContent
         title="New Local Playlist"
         description={
-          tracks && tracks.length > 0
-            ? `Creates a local playlist with ${formatTrackCount(tracks.length)}.`
+          displayTracks && displayTracks.length > 0
+            ? `Creates a local playlist with ${formatTrackCount(displayTracks.length)}.`
             : "Stored locally in your SQLite library."
         }
       >
@@ -180,6 +184,9 @@ function EditPlaylistDialog() {
 
 function DeletePlaylistDialog() {
   const target = useUiStore((s) => s.deletePlaylistTarget);
+  const lastTargetRef = useRef<LocalPlaylist | null>(null);
+  if (target) lastTargetRef.current = target;
+  const displayTarget = target ?? lastTargetRef.current;
   const close = useUiStore((s) => s.closeDeletePlaylist);
   const pushToast = useUiStore((s) => s.pushToast);
   const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
@@ -213,8 +220,8 @@ function DeletePlaylistDialog() {
       <DialogContent
         title="Delete Playlist"
         description={
-          target
-            ? `Permanently delete "${target.name}" (${formatTrackCount(target.track_count)})?`
+          displayTarget
+            ? `Permanently delete "${displayTarget.name}" (${formatTrackCount(displayTarget.track_count)})?`
             : undefined
         }
       >

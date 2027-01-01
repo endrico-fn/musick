@@ -1,5 +1,5 @@
 import { Download, Heart, ListPlus, Play, Shuffle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { api } from "@/api/commands";
 import { EmptyState, TrackTableHeader } from "@/components/media/MediaSections";
@@ -32,6 +32,13 @@ export function LikedPage() {
           )
         : likedTracks,
     [likedTracks, q],
+  );
+
+  const handlePlayLiked = useCallback(
+    (idx: number) => {
+      void api.playTracks(filteredLiked, idx, false, "Liked Songs");
+    },
+    [filteredLiked],
   );
 
   const totalSecs = useMemo(
@@ -128,7 +135,7 @@ export function LikedPage() {
                   tracks={filteredLiked}
                   activeTrackId={activeTrackId}
                   keyPrefix="liked-"
-                  onPlayTrack={(idx) => void api.playTracks(filteredLiked, idx, false)}
+                  onPlayTrack={handlePlayLiked}
                 />
               </>
             )}

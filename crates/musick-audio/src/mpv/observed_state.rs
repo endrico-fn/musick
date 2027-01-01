@@ -17,6 +17,7 @@ pub(super) const PROP_SAMPLERATE: u64 = 8;
 pub(super) const PROP_CHANNELS: u64 = 9;
 pub(super) const PROP_BITRATE: u64 = 10;
 pub(super) const PROP_AO: u64 = 11;
+pub(super) const PROP_AUDIO_PTS: u64 = 12;
 
 pub(super) const PROGRESS_THROTTLE: Duration = Duration::from_millis(125);
 
@@ -35,6 +36,8 @@ pub(super) struct ObservedState {
     paused_for_cache: bool,
     buffering_pct: u8,
     position_ms: u64,
+    audio_position_ms: u64,
+    has_audio_pts: bool,
     duration_ms: u64,
     last_emitted_pos_ms: u64,
     last_emitted_dur_ms: u64,
@@ -59,6 +62,8 @@ impl ObservedState {
     pub(super) fn reset_for_new_file(&mut self) {
         self.phase = LoadPhase::Loading;
         self.position_ms = 0;
+        self.audio_position_ms = 0;
+        self.has_audio_pts = false;
         self.duration_ms = 0;
         self.last_emitted_pos_ms = u64::MAX;
         self.last_emitted_dur_ms = u64::MAX;
@@ -79,6 +84,14 @@ impl ObservedState {
             .and_then(parse_nonneg_secs)
         {
             self.position_ms = secs;
+        }
+        if let Some(secs) = mpv
+            .get_property("audio-pts")
+            .as_deref()
+            .and_then(parse_nonneg_secs)
+        {
+            self.audio_position_ms = secs;
+            self.has_audio_pts = true;
         }
         if let Some(secs) = mpv
             .get_property("duration")
@@ -149,6 +162,11 @@ impl ObservedState {
             self.last_emitted_dur_ms = self.duration_ms;
             let _ = tx.send(AudioEvent::Progress {
                 position_ms: self.position_ms,
+                audio_position_ms: if self.has_audio_pts {
+                    self.audio_position_ms
+                } else {
+                    self.position_ms
+                },
                 duration_ms: self.duration_ms,
             });
         }
@@ -206,46 +224,58 @@ impl ObservedState {
                     self.emit_progress(tx, false);
                 }
             }
+            (PROP_AUDIO_PTS, MpvPropValue::Double(secs)) if secs.is_finite() => {
+                // `audio-pts` is the clock that includes the audio output
+                // latency; it can be negative before the first sample is heard.
+                self.audio_position_ms = (secs.max(0.0) * 1000.0) as u64;
+                self.has_audio_pts = true;
+            }
             (PROP_DURATION, MpvPropValue::Double(secs)) if secs.is_finite() => {
                 self.duration_ms = (secs.max(0.0) * 1000.0) as u64;
                 if self.phase == LoadPhase::Ready {
                     self.emit_progress(tx, false);
                 }
             }
+            (userdata, value) => self.apply_stream_info_property(userdata, value, tx),
+        }
+    }
+
+    fn apply_stream_info_property(
+        &mut self,
+        userdata: u64,
+        value: MpvPropValue,
+        tx: &UnboundedSender<AudioEvent>,
+    ) {
+        let updated = match (userdata, value) {
             (PROP_CODEC, MpvPropValue::String(s)) if !s.is_empty() => {
                 self.stream_info.codec = Some(s.to_uppercase());
-                if self.phase != LoadPhase::Loading {
-                    self.emit_stream_info_if_changed(tx);
-                }
+                true
             }
             (PROP_SAMPLERATE, MpvPropValue::Int64(hz)) if hz > 0 => {
                 self.stream_info.sample_rate_hz = Some(hz as u32);
-                if self.phase != LoadPhase::Loading {
-                    self.emit_stream_info_if_changed(tx);
-                }
+                true
             }
             (PROP_CHANNELS, MpvPropValue::Int64(ch)) if ch > 0 => {
                 self.stream_info.channels = Some(ch as u32);
-                if self.phase != LoadPhase::Loading {
-                    self.emit_stream_info_if_changed(tx);
-                }
+                true
             }
             (PROP_BITRATE, MpvPropValue::Double(bps)) if bps.is_finite() && bps > 0.0 => {
                 let kbps = (bps / 1000.0).round() as u32;
                 if kbps > 0 {
                     self.stream_info.bitrate_kbps = Some(kbps);
-                    if self.phase != LoadPhase::Loading {
-                        self.emit_stream_info_if_changed(tx);
-                    }
+                    true
+                } else {
+                    false
                 }
             }
             (PROP_AO, MpvPropValue::String(ao)) if !ao.is_empty() => {
                 self.stream_info.output_driver = Some(ao);
-                if self.phase != LoadPhase::Loading {
-                    self.emit_stream_info_if_changed(tx);
-                }
+                true
             }
-            _ => {}
+            _ => false,
+        };
+        if updated && self.phase != LoadPhase::Loading {
+            self.emit_stream_info_if_changed(tx);
         }
     }
 }

@@ -8,14 +8,25 @@ use super::LibraryDb;
 
 const LYRICS_TTL_DAYS: i64 = 14;
 const TRANSLATION_TTL_DAYS: i64 = 30;
+const MAX_CACHED_LYRICS_ROWS: i64 = 1000;
+const MAX_CACHED_TRANSLATION_ROWS: i64 = 1000;
+
+/// Bump when the lyrics payload gains new parsed data (e.g. LRCLIB word sync)
+/// so old line-level rows are re-fetched immediately instead of after the TTL.
+const CACHE_KEY_VERSION: &str = "v3";
+
+fn cache_key(track_id: &str) -> String {
+    format!("{CACHE_KEY_VERSION}:{track_id}")
+}
 
 impl LibraryDb {
     pub fn get_cached_lyrics(&self, track_id: &str) -> Result<Option<Lyrics>> {
+        let key = cache_key(track_id);
         let conn = self.lock_conn()?;
         let row_opt: Option<(String, String)> = {
             let mut stmt = conn
                 .prepare("SELECT payload_json, cached_at FROM lyrics_cache WHERE track_id = ?1")?;
-            let mut rows = stmt.query(params![track_id])?;
+            let mut rows = stmt.query(params![key])?;
             if let Some(row) = rows.next()? {
                 Some((row.get(0)?, row.get(1)?))
             } else {
@@ -27,10 +38,7 @@ impl LibraryDb {
             return Ok(None);
         };
         if !is_fresh(&cached_at, LYRICS_TTL_DAYS) {
-            let _ = conn.execute(
-                "DELETE FROM lyrics_cache WHERE track_id = ?1",
-                params![track_id],
-            );
+            let _ = conn.execute("DELETE FROM lyrics_cache WHERE track_id = ?1", params![key]);
             return Ok(None);
         }
         Ok(serde_json::from_str::<Lyrics>(&raw).ok())
@@ -42,7 +50,7 @@ impl LibraryDb {
         conn.execute(
             "INSERT OR REPLACE INTO lyrics_cache (track_id, payload_json, cached_at)
              VALUES (?1, ?2, ?3)",
-            params![lyrics.track_id, json, Utc::now().to_rfc3339()],
+            params![cache_key(&lyrics.track_id), json, Utc::now().to_rfc3339()],
         )?;
         Ok(())
     }
@@ -100,7 +108,7 @@ impl LibraryDb {
         Ok(())
     }
 
-    /// Removes expired rows from `lyrics_cache` and `translation_cache` on startup.
+    /// Removes expired rows and enforces bounded retention on `lyrics_cache` and `translation_cache`.
     pub fn prune_expired_caches(&self) -> Result<()> {
         let conn = self.lock_conn()?;
         let lyrics_cutoff = (Utc::now() - Duration::days(LYRICS_TTL_DAYS)).to_rfc3339();
@@ -113,10 +121,22 @@ impl LibraryDb {
             "DELETE FROM translation_cache WHERE cached_at < ?1",
             params![tr_cutoff],
         )?;
+        conn.execute(
+            "DELETE FROM lyrics_cache WHERE rowid NOT IN (
+                SELECT rowid FROM lyrics_cache ORDER BY cached_at DESC LIMIT ?1
+            )",
+            params![MAX_CACHED_LYRICS_ROWS],
+        )?;
+        conn.execute(
+            "DELETE FROM translation_cache WHERE rowid NOT IN (
+                SELECT rowid FROM translation_cache ORDER BY cached_at DESC LIMIT ?1
+            )",
+            params![MAX_CACHED_TRANSLATION_ROWS],
+        )?;
         Ok(())
     }
 
-    /// Returns total serialized byte payload stored inside SQLite lyrics & translation caches.
+    /// Returns total serialized byte payload stored inside `SQLite` lyrics & translation caches.
     pub fn cache_usage_bytes(&self) -> u64 {
         let Ok(conn) = self.lock_conn() else {
             return 0;
@@ -174,6 +194,7 @@ mod tests {
                 time_ms: 1000,
                 text: "I found a love".to_string(),
                 words: Vec::new(),
+                end_ms: None,
             }],
             plain: None,
             instrumental: false,
@@ -191,8 +212,8 @@ mod tests {
         if let Ok(conn) = db.lock_conn() {
             assert!(
                 conn.execute(
-                    "UPDATE lyrics_cache SET cached_at = ?1 WHERE track_id = 'trk1'",
-                    params![expired],
+                    "UPDATE lyrics_cache SET cached_at = ?1 WHERE track_id = ?2",
+                    params![expired, super::cache_key("trk1")],
                 )
                 .is_ok()
             );

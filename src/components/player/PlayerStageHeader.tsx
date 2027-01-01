@@ -1,5 +1,4 @@
 import { AlignLeft, Disc3, ListMusic, Maximize2, Minimize2, RotateCcw, Type } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
 
 import type { Track } from "@/api/types";
 import { Tooltip } from "@/components/primitives/Tooltip";
@@ -12,9 +11,6 @@ import { useUiStore } from "@/stores/ui";
 
 import { LyricsTranslateControl } from "./LyricsTranslateControl";
 import { StageOptionsMenu } from "./StageOptionsMenu";
-
-const HEADER_EASE = [0.22, 1, 0.36, 1] as const;
-const COLLAPSE_EASE = [0.4, 0, 0.2, 1] as const;
 
 function formatAlbumPosition({ index, total }: AlbumTrackPosition): string {
   const padLen = Math.max(2, String(total).length);
@@ -161,20 +157,14 @@ export function PlayerStageHeader({
           </button>
         </div>
 
-        <AnimatePresence initial={false} mode="wait">
-          {albumPosition ? (
-            <m.span
-              key={`${albumPosition.index}/${albumPosition.total}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: { duration: 0.2, ease: HEADER_EASE } }}
-              exit={{ opacity: 0, transition: { duration: 0.12, ease: HEADER_EASE } }}
-              title={`Track ${albumPosition.index} of ${albumPosition.total} on this album`}
-              className="shrink-0 font-mono text-meta font-medium tabular-nums tracking-wider text-text-secondary"
-            >
-              {formatAlbumPosition(albumPosition)}
-            </m.span>
-          ) : null}
-        </AnimatePresence>
+        {albumPosition ? (
+          <span
+            title={`Track ${albumPosition.index} of ${albumPosition.total} on this album`}
+            className="shrink-0 font-mono text-meta font-medium tabular-nums tracking-wider text-text-secondary"
+          >
+            {formatAlbumPosition(albumPosition)}
+          </span>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -191,17 +181,38 @@ export function PlayerStageHeader({
           </Tooltip>
         ) : null}
 
+        {/* Fixed-slot GPU fade/nudge: avoids 60fps width reflow that janks adjacent tabs */}
+        {hasLyrics ? (
+          <div
+            aria-hidden={showingUpNext}
+            inert={showingUpNext || undefined}
+            className={cn(
+              "shrink-0 transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+              showingUpNext
+                ? "pointer-events-none translate-x-1 opacity-0"
+                : "translate-x-0 opacity-100",
+            )}
+          >
+            <LyricsTranslateControl
+              langOption={langOption}
+              translateEnabled={translateEnabled}
+              translating={translating}
+              sameLanguage={sameLanguage}
+              onToggleTranslate={() => void toggleTranslate()}
+              onSelectLanguage={(code) => void handleSelectLanguage(code)}
+            />
+          </div>
+        ) : null}
+
         <fieldset
           aria-label="Stage right pane mode"
           className="inline-flex items-center rounded-md border border-border-subtle/80 bg-bg-surface/85 p-0.5"
         >
           <div className="relative inline-flex items-center">
-            <m.span
+            <span
               aria-hidden="true"
-              initial={false}
-              animate={{ x: `${activeIndex * 100}%` }}
-              transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.85 }}
-              className="pointer-events-none absolute inset-y-0 left-0 w-7 rounded-sm bg-accent"
+              style={{ transform: `translate3d(${activeIndex * 100}%, 0, 0)` }}
+              className="pointer-events-none absolute inset-y-0 left-0 w-7 rounded-sm bg-accent transition-transform duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
             />
             {tabs.map((tab) => {
               const Icon = tab.icon;
@@ -214,7 +225,7 @@ export function PlayerStageHeader({
                     aria-label={tab.aria}
                     aria-pressed={active}
                     className={cn(
-                      "relative z-10 inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-sm transition-colors duration-fast",
+                      "relative z-10 inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-sm transition-colors duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
                       active ? "text-accent-fg" : "text-text-secondary hover:text-text-primary",
                     )}
                   >
@@ -225,47 +236,6 @@ export function PlayerStageHeader({
             })}
           </div>
         </fieldset>
-
-        {/* Width-collapsing slot: siblings glide instead of jumping when lyrics come and go.
-            The negative margin cancels the parent's 6px gap while collapsed. */}
-        <AnimatePresence initial={false}>
-          {hasLyrics && !showingUpNext ? (
-            <m.div
-              key="translate-control"
-              initial={{ width: 0, opacity: 0, marginLeft: -6 }}
-              animate={{
-                width: "auto",
-                opacity: 1,
-                marginLeft: 0,
-                transition: {
-                  width: { duration: 0.28, ease: HEADER_EASE },
-                  marginLeft: { duration: 0.28, ease: HEADER_EASE },
-                  opacity: { duration: 0.2, delay: 0.08, ease: HEADER_EASE },
-                },
-              }}
-              exit={{
-                width: 0,
-                opacity: 0,
-                marginLeft: -6,
-                transition: {
-                  width: { duration: 0.24, ease: COLLAPSE_EASE },
-                  marginLeft: { duration: 0.24, ease: COLLAPSE_EASE },
-                  opacity: { duration: 0.12, ease: COLLAPSE_EASE },
-                },
-              }}
-              className="flex shrink-0 justify-end overflow-hidden"
-            >
-              <LyricsTranslateControl
-                langOption={langOption}
-                translateEnabled={translateEnabled}
-                translating={translating}
-                sameLanguage={sameLanguage}
-                onToggleTranslate={() => void toggleTranslate()}
-                onSelectLanguage={(code) => void handleSelectLanguage(code)}
-              />
-            </m.div>
-          ) : null}
-        </AnimatePresence>
 
         <span className="mx-0.5 hidden h-4 w-px bg-border-subtle/70 @2xl:block" />
 

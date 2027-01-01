@@ -26,6 +26,7 @@ function makeState(track: Track | null): PlaybackStatePayload {
     status: track ? { kind: "playing" } : { kind: "stopped" },
     track,
     position_ms: 0,
+    audio_position_ms: 0,
     duration_ms: track ? track.duration_secs * 1000 : 0,
     volume: 0.85,
     muted: false,

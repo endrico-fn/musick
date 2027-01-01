@@ -12,13 +12,14 @@ import {
 import { AnimatePresence, m } from "motion/react";
 
 import { api } from "@/api/commands";
-import type { AudioStreamInfo, PlaybackStatus, QueueSnapshot, Track } from "@/api/types";
+import type { Track } from "@/api/types";
 import { Button } from "@/components/primitives/Button";
 import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { Spinner } from "@/components/primitives/Spinner";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
 import { openTrackAlbum, openTrackArtist } from "@/lib/track-navigation";
+import { usePlaybackStore } from "@/stores/playback";
 import { useUiStore } from "@/stores/ui";
 
 import { PlayerBarSeekBar } from "./PlayerBarSeekBar";
@@ -27,21 +28,16 @@ import { PlayerStageActions } from "./PlayerStageActions";
 
 interface PlayerStageControlsProps {
   track: Track;
-  status: PlaybackStatus;
-  queue: QueueSnapshot;
-  streamInfo: AudioStreamInfo;
 }
 
 /**
  * Full-width bottom stage console anchoring track title/artist + inline signal/actions
  * directly above the edge-aligned seekbar and minimalist transport + volume row.
  */
-export function PlayerStageControls({
-  track,
-  status,
-  queue,
-  streamInfo,
-}: PlayerStageControlsProps) {
+export function PlayerStageControls({ track }: PlayerStageControlsProps) {
+  const status = usePlaybackStore((s) => s.status);
+  const queue = usePlaybackStore((s) => s.queue);
+  const streamInfo = usePlaybackStore((s) => s.streamInfo);
   const queueOpen = useUiStore((s) => s.queueOpen);
   const toggleQueue = useUiStore((s) => s.toggleQueue);
 
@@ -77,14 +73,12 @@ export function PlayerStageControls({
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void openTrackAlbum(track)}
+            <h1
               title={track.title}
-              className="min-w-0 max-w-full cursor-pointer truncate whitespace-nowrap text-left text-display font-bold text-text-primary transition-colors duration-fast hover:underline"
+              className="min-w-0 max-w-full truncate whitespace-nowrap text-display font-bold text-text-primary"
             >
               {track.title}
-            </button>
+            </h1>
             {track.explicit ? <ExplicitBadge className="shrink-0" /> : null}
           </div>
 

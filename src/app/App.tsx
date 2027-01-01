@@ -1,4 +1,4 @@
-import { domMax, LazyMotion } from "motion/react";
+import { domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import { useEffect, useRef } from "react";
 
 import { AppShell } from "@/components/layout/AppShell";
@@ -93,16 +93,18 @@ export function App() {
   }, []);
 
   return (
-    <LazyMotion features={domMax}>
-      <TooltipProvider skipDelayDuration={120}>
-        <AppShell
-          routeKey={routeTransitionKey(activeBrowse)}
-          playerOpen={playerOpen}
-          playerStage={<PlayerPage />}
-        >
-          {renderBrowseRoute(activeBrowse)}
-        </AppShell>
-      </TooltipProvider>
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider skipDelayDuration={120}>
+          <AppShell
+            routeKey={routeTransitionKey(activeBrowse)}
+            playerOpen={playerOpen}
+            playerStage={<PlayerPage />}
+          >
+            {renderBrowseRoute(activeBrowse)}
+          </AppShell>
+        </TooltipProvider>
+      </MotionConfig>
     </LazyMotion>
   );
 }

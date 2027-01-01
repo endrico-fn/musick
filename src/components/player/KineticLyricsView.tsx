@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { LyricLine } from "@/api/types";
-import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
 import { buildKineticStanzas, createKineticClock, findActiveStanza } from "@/lib/kinetic-lyrics";
 import { createCanvasTextMeasurer } from "@/lib/kinetic-measure";
-import { getInterpolatedPositionMs, usePlaybackStore } from "@/stores/playback";
+import { getInterpolatedAudioPositionMs, usePlaybackStore } from "@/stores/playback";
 
 import {
+  fadeOutKineticBlock,
   type MountedWordEl,
+  measureKineticStage,
   mountKineticStanzaDom,
-  paintKineticWordOpacities,
+  paintKineticWordFrames,
 } from "./kinetic-dom";
+import { LyricsOffsetBadge } from "./LyricsOffsetBadge";
 import { UnsyncedLyricsFallback } from "./UnsyncedLyricsFallback";
 
 interface KineticLyricsViewProps {
@@ -19,6 +21,7 @@ interface KineticLyricsViewProps {
   plainLines: string[];
   translatedSynced: string[] | null;
   translatedPlain: string[] | null;
+  active?: boolean;
   onSeekMs: (ms: number) => void;
 }
 
@@ -27,9 +30,9 @@ export function KineticLyricsView({
   plainLines,
   translatedSynced,
   translatedPlain,
+  active = true,
   onSeekMs,
 }: KineticLyricsViewProps) {
-  const durationSec = usePlaybackStore((s) => s.durationMs / 1000);
   const syncOffsetMs = usePlaybackStore((s) => s.lyricsOffsetMs);
   const resetLyricsOffset = usePlaybackStore((s) => s.resetLyricsOffset);
 
@@ -42,8 +45,11 @@ export function KineticLyricsView({
   const hasTranslation = Boolean(translatedSynced);
   const hasTranslationRef = useRef(hasTranslation);
   hasTranslationRef.current = hasTranslation;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const remountActiveRef = useRef<(() => void) | null>(null);
   const renderNowRef = useRef<(() => void) | null>(null);
+  const syncPlaybackLoopRef = useRef<((isActive: boolean) => void) | null>(null);
 
   const [activeSourceIdx, setActiveSourceIdx] = useState(-1);
 
@@ -51,15 +57,21 @@ export function KineticLyricsView({
     void hasTranslation;
     remountActiveRef.current?.();
   }, [hasTranslation]);
-
   useEffect(() => {
     void syncOffsetMs;
     renderNowRef.current?.();
   }, [syncOffsetMs]);
+  useLayoutEffect(() => {
+    syncPlaybackLoopRef.current?.(active);
+  }, [active]);
 
-  const stanzas = useMemo(() => buildKineticStanzas(synced, durationSec), [synced, durationSec]);
+  // Snapshot duration once when synced lyrics change so late metadata updates never remount mid-line.
+  const stanzas = useMemo(() => {
+    const durSec = usePlaybackStore.getState().durationMs / 1000;
+    return buildKineticStanzas(synced, Math.max(0, durSec));
+  }, [synced]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const stageEl = stageRef.current;
     const columnEl = columnRef.current;
     const blockEl = stanzaBlockRef.current;
@@ -79,27 +91,36 @@ export function KineticLyricsView({
     const clock = createKineticClock();
 
     const showWaiting = () => {
+      fadeOutKineticBlock(blockEl, columnEl);
       blockEl.replaceChildren();
       activeWords = [];
       dotsEl.style.opacity = "1";
     };
 
-    const mountCurrent = (stanza: (typeof stanzas)[number]) => {
+    const mountCurrent = (
+      stanza: (typeof stanzas)[number],
+      animate = true,
+      fadePrevious = false,
+    ) => {
+      const metrics = measureKineticStage(stageEl, columnEl, hasTranslationRef.current);
+      if (fadePrevious) {
+        fadeOutKineticBlock(blockEl, columnEl);
+        dotsEl.style.opacity = "0";
+      }
       activeWords = mountKineticStanzaDom(
         blockEl,
-        stageEl,
-        columnEl,
+        metrics,
         stanza,
         measureWidth,
-        hasTranslationRef.current,
         (ms) => onSeekRef.current(ms),
+        animate,
       );
     };
 
     const currentSec = (snap = false) => {
       const st = usePlaybackStore.getState();
-      const raw = (getInterpolatedPositionMs(st) + st.lyricsOffsetMs) / 1000;
-      if (snap) {
+      const raw = (getInterpolatedAudioPositionMs(st) + st.lyricsOffsetMs) / 1000;
+      if (snap || st.pendingSeek) {
         clock.reset(raw);
         return raw;
       }
@@ -110,8 +131,8 @@ export function KineticLyricsView({
       if (activeStanzaIdx < 0) return;
       const currentStanza = stanzas[activeStanzaIdx];
       if (!currentStanza) return;
-      mountCurrent(currentStanza);
-      paintKineticWordOpacities(activeWords, currentSec());
+      mountCurrent(currentStanza, false);
+      paintKineticWordFrames(activeWords, currentSec());
     };
     remountActiveRef.current = remountActive;
 
@@ -125,18 +146,15 @@ export function KineticLyricsView({
         } else {
           const nextStanza = stanzas[idx];
           if (nextStanza) {
-            dotsEl.style.opacity = "0";
-            mountCurrent(nextStanza);
+            mountCurrent(nextStanza, true, true);
             setActiveSourceIdx(nextStanza.sourceLineIndex);
           }
         }
       }
-      paintKineticWordOpacities(activeWords, tSec);
+      paintKineticWordFrames(activeWords, tSec);
     };
 
-    const renderNow = () => {
-      applyClockFrame(currentSec(true));
-    };
+    const renderNow = () => applyClockFrame(currentSec(true));
     renderNowRef.current = renderNow;
 
     const stopLoop = () => {
@@ -147,26 +165,35 @@ export function KineticLyricsView({
     };
 
     const startLoop = () => {
-      if (rafId !== 0) return;
+      if (rafId !== 0 || !activeRef.current) return;
       const tick = () => {
-        const state = usePlaybackStore.getState();
-        const rawSec = (getInterpolatedPositionMs(state) + state.lyricsOffsetMs) / 1000;
-        applyClockFrame(clock.resolve(rawSec, state.status.kind === "playing"));
-        if (state.status.kind === "playing") {
-          rafId = window.requestAnimationFrame(tick);
-        } else {
+        if (!activeRef.current) {
           rafId = 0;
+          return;
         }
+        const state = usePlaybackStore.getState();
+        const rawSec = (getInterpolatedAudioPositionMs(state) + state.lyricsOffsetMs) / 1000;
+        let tSec = rawSec;
+        if (state.pendingSeek) {
+          clock.reset(rawSec);
+        } else {
+          tSec = clock.resolve(rawSec, state.status.kind === "playing");
+        }
+        applyClockFrame(tSec);
+        rafId = state.status.kind === "playing" ? window.requestAnimationFrame(tick) : 0;
       };
       rafId = window.requestAnimationFrame(tick);
     };
 
-    showWaiting();
-    setActiveSourceIdx(-1);
-    renderNow();
-    if (usePlaybackStore.getState().status.kind === "playing") {
-      startLoop();
-    }
+    syncPlaybackLoopRef.current = (isActive) => {
+      if (isActive) {
+        renderNow();
+        if (usePlaybackStore.getState().status.kind === "playing") startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+    syncPlaybackLoopRef.current(activeRef.current);
 
     const unsubscribe = usePlaybackStore.subscribe((state, prev) => {
       if (state.status.kind === "playing") {
@@ -174,9 +201,10 @@ export function KineticLyricsView({
       } else {
         stopLoop();
         if (
-          state.positionMs !== prev.positionMs ||
-          state.status.kind !== prev.status.kind ||
-          state.lyricsOffsetMs !== prev.lyricsOffsetMs
+          activeRef.current &&
+          (state.positionMs !== prev.positionMs ||
+            state.status.kind !== prev.status.kind ||
+            state.lyricsOffsetMs !== prev.lyricsOffsetMs)
         ) {
           renderNow();
         }
@@ -209,6 +237,7 @@ export function KineticLyricsView({
       disposed = true;
       remountActiveRef.current = null;
       renderNowRef.current = null;
+      syncPlaybackLoopRef.current = null;
       stopLoop();
       if (resizeRafId !== 0) window.cancelAnimationFrame(resizeRafId);
       unsubscribe();
@@ -230,7 +259,7 @@ export function KineticLyricsView({
   return (
     <div
       ref={stageRef}
-      className="relative flex h-full w-full flex-col justify-start overflow-hidden pt-[11%] pr-2 pb-4 pl-0 sm:pr-4"
+      className="relative flex h-full w-full flex-col justify-start overflow-hidden pt-2 pr-2 pb-4 pl-0 sm:pr-4"
     >
       <div
         ref={columnRef}
@@ -240,7 +269,8 @@ export function KineticLyricsView({
           ref={dotsRef}
           role="img"
           aria-label="Waiting for vocals"
-          className="pointer-events-none absolute top-2.5 left-0 flex items-center gap-1.5 transition-opacity duration-fast"
+          style={{ opacity: 0 }}
+          className="pointer-events-none absolute top-1 left-0 flex items-center gap-1.5 transition-opacity duration-fast"
         >
           <span className="animate-lyric-dot-1 h-2.5 w-2.5 rounded-full bg-text-primary" />
           <span className="animate-lyric-dot-2 h-2.5 w-2.5 rounded-full bg-text-primary" />
@@ -263,19 +293,7 @@ export function KineticLyricsView({
         </p>
       </div>
 
-      {syncOffsetMs !== 0 ? (
-        <div className="absolute right-4 bottom-3 sm:right-6">
-          <Tooltip label="Click to reset sync offset ([ / ] ±100ms)">
-            <button
-              type="button"
-              onClick={resetLyricsOffset}
-              className="cursor-pointer rounded-md border border-border-subtle/80 bg-bg-elevated/85 px-2.5 py-1 font-mono text-meta tabular-nums text-text-secondary transition-colors duration-fast hover:border-border-strong hover:text-text-primary"
-            >
-              Offset {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
-            </button>
-          </Tooltip>
-        </div>
-      ) : null}
+      <LyricsOffsetBadge offsetMs={syncOffsetMs} onReset={resetLyricsOffset} />
     </div>
   );
 }

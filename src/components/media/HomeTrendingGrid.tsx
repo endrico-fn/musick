@@ -7,6 +7,7 @@ import { ExplicitBadge } from "@/components/primitives/ExplicitBadge";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { TruncatedText } from "@/components/primitives/TruncatedText";
 import { cn } from "@/lib/cn";
+import { mapKeyedTracks, toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import {
   onRowBackgroundDoubleClick,
   openTrackAlbum,
@@ -14,7 +15,6 @@ import {
 } from "@/lib/track-navigation";
 import { useLibraryStore } from "@/stores/library";
 import { usePlaybackStore } from "@/stores/playback";
-import { useUiStore } from "@/stores/ui";
 
 import { ArtworkFrame } from "./ArtworkFrame";
 import { TrackActionButton } from "./TrackActionButton";
@@ -37,33 +37,15 @@ function ActiveTrendingEqualizer() {
  */
 export function HomeTrendingGrid({ tracks, activeTrackId, onPlayTrack }: HomeTrendingGridProps) {
   const likedIds = useLibraryStore((s) => s.likedIds);
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
-  const pushToast = useUiStore((s) => s.pushToast);
-
-  const keyedTracks = (() => {
-    const counts = new Map<string, number>();
-    return tracks.map((track, idx) => {
-      const occ = (counts.get(track.id) ?? 0) + 1;
-      counts.set(track.id, occ);
-      return { track, idx, key: `trend-${track.id}#${occ}` };
-    });
-  })();
+  const keyedTracks = mapKeyedTracks(tracks, "trend-");
 
   return (
     <div className="@container">
       <div className="grid grid-cols-1 gap-x-5 gap-y-1 @2xl:grid-cols-2 @5xl:grid-cols-3">
-        {keyedTracks.map(({ track, idx, key }) => {
+        {keyedTracks.map(({ track, index: idx, key }) => {
           const isPlaying = activeTrackId === track.id;
           const liked = likedIds.has(track.id);
-
-          const handleLike = async () => {
-            try {
-              const next = await toggleLike(track);
-              pushToast(next ? `Liked "${track.title}"` : `Removed "${track.title}" from Liked`);
-            } catch {
-              pushToast("Failed to update Liked Songs", "error");
-            }
-          };
+          const handleLike = () => toggleTrackLikeWithToast(track);
 
           return (
             <ContextMenu key={key}>

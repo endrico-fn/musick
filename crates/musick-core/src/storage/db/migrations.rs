@@ -100,89 +100,102 @@ pub fn apply(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_V1)?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < 2 {
-        ensure_column(
-            conn,
-            "liked_tracks",
-            "source_kind",
-            "TEXT NOT NULL DEFAULT 'audio_track'",
-        )?;
-        ensure_column(
-            conn,
-            "liked_tracks",
-            "artwork_aspect",
-            "TEXT NOT NULL DEFAULT 'square'",
-        )?;
-        ensure_column(
-            conn,
-            "playlist_tracks",
-            "source_kind",
-            "TEXT NOT NULL DEFAULT 'audio_track'",
-        )?;
-        ensure_column(
-            conn,
-            "playlist_tracks",
-            "artwork_aspect",
-            "TEXT NOT NULL DEFAULT 'square'",
-        )?;
-        ensure_column(
-            conn,
-            "play_history",
-            "source_kind",
-            "TEXT NOT NULL DEFAULT 'audio_track'",
-        )?;
-        ensure_column(
-            conn,
-            "play_history",
-            "artwork_aspect",
-            "TEXT NOT NULL DEFAULT 'square'",
-        )?;
-        conn.execute_batch("PRAGMA user_version = 2;")?;
+        apply_v2_columns(conn)?;
     }
     if version < 3 {
-        conn.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS lyrics_cache (
-                track_id TEXT PRIMARY KEY,
-                payload_json TEXT NOT NULL,
-                cached_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS translation_cache (
-                track_id TEXT NOT NULL,
-                target_lang TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                cached_at TEXT NOT NULL,
-                PRIMARY KEY (track_id, target_lang)
-            );
-            PRAGMA user_version = 3;
-            ",
-        )?;
+        apply_v3_caches(conn)?;
     }
     if version < 4 {
-        conn.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS downloads (
-                track_id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                artist TEXT NOT NULL,
-                artist_id TEXT,
-                album TEXT,
-                album_id TEXT,
-                duration_secs INTEGER NOT NULL DEFAULT 0,
-                thumbnail_url TEXT,
-                explicit INTEGER NOT NULL DEFAULT 0,
-                source_kind TEXT NOT NULL DEFAULT 'audio_track',
-                artwork_aspect TEXT NOT NULL DEFAULT 'square',
-                file_path TEXT NOT NULL,
-                codec TEXT,
-                bitrate_kbps INTEGER,
-                size_bytes INTEGER NOT NULL DEFAULT 0,
-                downloaded_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_downloads_at ON downloads(downloaded_at DESC);
-            PRAGMA user_version = 4;
-            ",
+        apply_v4_downloads(conn)?;
+    }
+    if version < 5 {
+        apply_v5_indexes(conn)?;
+    }
+    Ok(())
+}
+
+fn apply_v2_columns(conn: &Connection) -> Result<()> {
+    for table in ["liked_tracks", "playlist_tracks", "play_history"] {
+        ensure_column(
+            conn,
+            table,
+            "source_kind",
+            "TEXT NOT NULL DEFAULT 'audio_track'",
+        )?;
+        ensure_column(
+            conn,
+            table,
+            "artwork_aspect",
+            "TEXT NOT NULL DEFAULT 'square'",
         )?;
     }
+    conn.execute_batch("PRAGMA user_version = 2;")?;
+    Ok(())
+}
+
+fn apply_v3_caches(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS lyrics_cache (
+            track_id TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            cached_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS translation_cache (
+            track_id TEXT NOT NULL,
+            target_lang TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            cached_at TEXT NOT NULL,
+            PRIMARY KEY (track_id, target_lang)
+        );
+        PRAGMA user_version = 3;
+        ",
+    )?;
+    Ok(())
+}
+
+fn apply_v4_downloads(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS downloads (
+            track_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            artist TEXT NOT NULL,
+            artist_id TEXT,
+            album TEXT,
+            album_id TEXT,
+            duration_secs INTEGER NOT NULL DEFAULT 0,
+            thumbnail_url TEXT,
+            explicit INTEGER NOT NULL DEFAULT 0,
+            source_kind TEXT NOT NULL DEFAULT 'audio_track',
+            artwork_aspect TEXT NOT NULL DEFAULT 'square',
+            file_path TEXT NOT NULL,
+            codec TEXT,
+            bitrate_kbps INTEGER,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            downloaded_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_downloads_at ON downloads(downloaded_at DESC);
+        PRAGMA user_version = 4;
+        ",
+    )?;
+    Ok(())
+}
+
+fn apply_v5_indexes(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS idx_history_track_id ON play_history(track_id);
+        CREATE INDEX IF NOT EXISTS idx_playlist_tracks_tid ON playlist_tracks(track_id);
+        CREATE INDEX IF NOT EXISTS idx_liked_tracks_at ON liked_tracks(liked_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_saved_albums_at ON saved_albums(saved_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_followed_artists_at ON followed_artists(followed_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_playlists_created_at ON playlists(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_lyrics_cache_at ON lyrics_cache(cached_at);
+        CREATE INDEX IF NOT EXISTS idx_translation_cache_at ON translation_cache(cached_at);
+        PRAGMA user_version = 5;
+        ",
+    )?;
     Ok(())
 }
 

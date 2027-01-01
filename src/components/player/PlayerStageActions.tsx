@@ -6,6 +6,7 @@ import { PlayerBarSignalPill } from "@/components/player/PlayerBarSignalPill";
 import { Spinner } from "@/components/primitives/Spinner";
 import { Tooltip } from "@/components/primitives/Tooltip";
 import { cn } from "@/lib/cn";
+import { toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import { useDownloadsStore } from "@/stores/downloads";
 import { useLibraryStore } from "@/stores/library";
 import { useUiStore } from "@/stores/ui";
@@ -17,7 +18,6 @@ interface PlayerStageActionsProps {
 
 export function PlayerStageActions({ track, streamInfo }: PlayerStageActionsProps) {
   const liked = useLibraryStore((s) => s.likedIds.has(track.id));
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const downloaded = useDownloadsStore((s) => s.downloadedIds.has(track.id));
   const activeDl = useDownloadsStore((s) => s.active[track.id]);
   const downloadTrack = useDownloadsStore((s) => s.downloadTrack);
@@ -25,14 +25,7 @@ export function PlayerStageActions({ track, streamInfo }: PlayerStageActionsProp
   const openAddToPlaylist = useUiStore((s) => s.openAddToPlaylist);
   const pushToast = useUiStore((s) => s.pushToast);
 
-  const handleLike = async () => {
-    try {
-      const next = await toggleLike(track);
-      pushToast(next ? `Liked "${track.title}"` : `Removed "${track.title}" from Liked`);
-    } catch {
-      pushToast("Failed to update Liked Songs", "error");
-    }
-  };
+  const handleLike = () => toggleTrackLikeWithToast(track);
 
   const handleDownload = async () => {
     if (activeDl) return;

@@ -1,11 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Trash2 } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
 import { api } from "@/api/commands";
 import type { Track } from "@/api/types";
 import { Button } from "@/components/primitives/Button";
 import { ScrollArea } from "@/components/primitives/ScrollArea";
+import { mapKeyedTracks, toggleTrackLikeWithToast } from "@/lib/track-helpers";
 import { useLibraryStore } from "@/stores/library";
 import { usePlaybackStore } from "@/stores/playback";
 import { useUiStore } from "@/stores/ui";
@@ -25,30 +26,25 @@ type QueueListRow =
       key: string;
     };
 
+function estimateQueueRowSize(row: QueueListRow | undefined): number {
+  if (!row) return 48;
+  if (row.kind === "header") return 30;
+  if (row.kind === "current") return 62;
+  return 48;
+}
+
 export function QueuePanel() {
   const queue = usePlaybackStore((s) => s.queue);
-  const isPlaying = usePlaybackStore((s) => s.status.kind === "playing");
   const likedIds = useLibraryStore((s) => s.likedIds);
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const pushToast = useUiStore((s) => s.pushToast);
   const viewportRef = useRef<HTMLDivElement>(null);
 
-  const handleToggleLike = async (track: Track) => {
-    try {
-      const next = await toggleLike(track);
-      pushToast(next ? `Liked "${track.title}"` : `Removed "${track.title}" from Liked`);
-    } catch {
-      pushToast("Failed to update Liked Songs", "error");
-    }
-  };
-
   const { rows, upNextCount } = useMemo(() => {
-    const seen = new Map<string, number>();
-    const keyed = queue.tracks.map((track, idx) => {
-      const count = (seen.get(track.id) ?? 0) + 1;
-      seen.set(track.id, count);
-      return { track, idx, key: `${track.id}#${count}` };
-    });
+    const keyed = mapKeyedTracks(queue.tracks).map((item) => ({
+      track: item.track,
+      idx: item.index,
+      key: item.key,
+    }));
 
     const currentIdx = queue.current_index;
     const currentItem = currentIdx !== null ? keyed[currentIdx] : undefined;
@@ -124,18 +120,30 @@ export function QueuePanel() {
     return { rows: flat, upNextCount: afterCurrent.length };
   }, [queue.tracks, queue.current_index, queue.priority_count, queue.context_label]);
 
+  const getItemKey = useCallback((index: number) => rows[index]?.key ?? index, [rows]);
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: (index) => {
-      const row = rows[index];
-      if (!row) return 48;
-      if (row.kind === "header") return 30;
-      if (row.kind === "current") return 62;
-      return 48;
-    },
+    getItemKey,
+    estimateSize: (index) => estimateQueueRowSize(rows[index]),
     overscan: 8,
   });
+
+  useLayoutEffect(() => {
+    void rows;
+    virtualizer.measure();
+  }, [rows, virtualizer]);
+  const virtualItems = virtualizer.getVirtualItems();
+  const renderedItems = useMemo(() => {
+    if (virtualItems.length > 0) return virtualItems;
+    let offset = 0;
+    return rows.slice(0, 14).map((row, index) => {
+      const start = offset;
+      offset += estimateQueueRowSize(row);
+      return { index, start };
+    });
+  }, [virtualItems, rows]);
 
   if (queue.tracks.length === 0) {
     return (
@@ -170,7 +178,7 @@ export function QueuePanel() {
 
       <ScrollArea viewportRef={viewportRef} className="min-h-0 flex-1 px-2.5 py-2">
         <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}>
-          {virtualizer.getVirtualItems().map((vItem) => {
+          {renderedItems.map((vItem) => {
             const row = rows[vItem.index];
             if (!row) return null;
             return (
@@ -204,9 +212,8 @@ export function QueuePanel() {
                   <CurrentQueueCard
                     track={row.track}
                     idx={row.idx}
-                    isPlaying={isPlaying}
                     liked={likedIds.has(row.track.id)}
-                    onToggleLike={() => void handleToggleLike(row.track)}
+                    onToggleLike={() => void toggleTrackLikeWithToast(row.track)}
                   />
                 ) : (
                   <QueueRow
@@ -216,7 +223,7 @@ export function QueuePanel() {
                     maxMoveIdx={row.maxMoveIdx}
                     dimmed={row.dimmed}
                     liked={likedIds.has(row.track.id)}
-                    onToggleLike={() => void handleToggleLike(row.track)}
+                    onToggleLike={() => void toggleTrackLikeWithToast(row.track)}
                   />
                 )}
               </div>

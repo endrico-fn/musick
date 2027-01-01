@@ -14,20 +14,20 @@ import {
   openTrackAlbum,
   openTrackArtist,
 } from "@/lib/track-navigation";
+import { usePlaybackStore } from "@/stores/playback";
 
 export function CurrentQueueCard({
   track,
   idx,
-  isPlaying,
   liked,
   onToggleLike,
 }: {
   track: Track;
   idx: number;
-  isPlaying: boolean;
   liked: boolean;
   onToggleLike: () => void;
 }) {
+  const isPlaying = usePlaybackStore((s) => s.status.kind === "playing");
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
