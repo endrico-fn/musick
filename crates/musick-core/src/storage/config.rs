@@ -23,6 +23,12 @@ pub fn normalize_catalog_region(raw: &str) -> String {
     }
 }
 
+pub fn normalize_skipped_version(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
+    (!stripped.is_empty()).then(|| stripped.to_string())
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +41,8 @@ pub struct AppConfig {
     pub auto_radio: bool,
     pub use_native_titlebar: bool,
     pub close_to_tray: bool,
+    pub auto_check_updates: bool,
+    pub skipped_update_version: Option<String>,
     pub lyrics_translate_lang: String,
     pub catalog_region: String,
 }
@@ -50,6 +58,8 @@ impl Default for AppConfig {
             auto_radio: true,
             use_native_titlebar: false,
             close_to_tray: true,
+            auto_check_updates: true,
+            skipped_update_version: None,
             lyrics_translate_lang: DEFAULT_TRANSLATE_LANG.to_string(),
             catalog_region: DEFAULT_CATALOG_REGION.to_string(),
         }
@@ -66,6 +76,8 @@ impl AppConfig {
             if parsed.audio_device.trim().is_empty() {
                 parsed.audio_device = "auto".to_string();
             }
+            parsed.skipped_update_version =
+                normalize_skipped_version(parsed.skipped_update_version.as_deref());
             parsed.lyrics_translate_lang = normalize_lang_code(Some(&parsed.lyrics_translate_lang));
             parsed.catalog_region = normalize_catalog_region(&parsed.catalog_region);
             return parsed;

@@ -8,6 +8,7 @@ mod innertube_links;
 pub mod lyrics;
 mod lyrics_match;
 pub mod parser;
+pub mod releases;
 pub mod resolver;
 pub mod translate;
 mod translate_helpers;

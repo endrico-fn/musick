@@ -154,6 +154,15 @@ impl NetClient {
         url: &str,
         cancel: Option<&CancellationToken>,
     ) -> Result<Value> {
+        self.get_json_with_headers(url, None, cancel).await
+    }
+
+    pub async fn get_json_with_headers(
+        &self,
+        url: &str,
+        extra_headers: Option<HeaderMap>,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Value> {
         let mut last_err = None;
 
         for attempt in 0..MAX_ATTEMPTS {
@@ -163,7 +172,11 @@ impl NetClient {
 
             let send_res = {
                 let _permit = self.api_semaphore.acquire().await?;
-                send_with_cancel(self.http.get(url), cancel).await?
+                let mut req = self.http.get(url);
+                if let Some(ref hdrs) = extra_headers {
+                    req = req.headers(hdrs.clone());
+                }
+                send_with_cancel(req, cancel).await?
             };
 
             match send_res {
