@@ -104,9 +104,14 @@ jobs:
             patchelf \
             libdbus-1-dev \
             libmpv-dev \
+            libayatana-appindicator3-1 \
+            libayatana-indicator3-7 \
+            libayatana-ido3-0.4-0 \
+            libdbusmenu-glib4 \
+            libdbusmenu-gtk3-4 \
             rpm
 
-      - name: Stage Linux runtime libmpv & yt-dlp
+      - name: Stage Linux runtime libmpv, yt-dlp & tray libraries
         if: matrix.os == 'ubuntu-22.04'
         run: |
           mkdir -p src-tauri/resources
@@ -122,6 +127,28 @@ jobs:
               *) cp "$MPV_LIB" src-tauri/resources/libmpv.so.1 ;;
             esac
           fi
+
+          # tray-icon dlopens AppIndicator/Ayatana at runtime, so linuxdeploy's
+          # NEEDED scan never bundles it. Stage the runtime sonames in
+          # dependency order into resources/; tray.rs preloads them by absolute
+          # path so glibc reuses the bundled ABI instead of host libraries.
+          for TRAY_LIB in \
+            libdbusmenu-glib.so.4 \
+            libdbusmenu-gtk3.so.4 \
+            libayatana-ido3-0.4.so.0 \
+            libayatana-indicator3.so.7 \
+            libayatana-appindicator3.so.1
+          do
+            TRAY_SRC="/usr/lib/x86_64-linux-gnu/$TRAY_LIB"
+            if [ ! -e "$TRAY_SRC" ]; then
+              TRAY_SRC=$(find /usr/lib -name "$TRAY_LIB" | head -n 1)
+            fi
+            if [ -z "$TRAY_SRC" ] || [ ! -e "$TRAY_SRC" ]; then
+              echo "::error::missing staged tray runtime library: $TRAY_LIB"
+              exit 1
+            fi
+            cp -L "$TRAY_SRC" "src-tauri/resources/$TRAY_LIB"
+          done
 
       - name: Stage Windows runtime libmpv-2.dll & yt-dlp.exe
         if: matrix.os == 'windows-latest'

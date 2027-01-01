@@ -142,13 +142,13 @@ fn parse_ttml_time(raw: &str) -> Option<u64> {
     };
     let (whole_s, frac_s) = sec_part.split_once('.').unwrap_or((sec_part, "0"));
     let secs: u64 = whole_s.parse().ok()?;
-    let frac_ms: u64 = match frac_s.len() {
+    let fraction_ms: u64 = match frac_s.len() {
         0 => 0,
         1 => frac_s.parse::<u64>().ok()? * 100,
         2 => frac_s.parse::<u64>().ok()? * 10,
         _ => frac_s.get(..3)?.parse::<u64>().ok()?,
     };
-    Some(((hours * 3600) + (mins * 60) + secs) * 1000 + frac_ms)
+    Some(((hours * 3600) + (mins * 60) + secs) * 1000 + fraction_ms)
 }
 
 fn strip_tags(input: &str) -> String {

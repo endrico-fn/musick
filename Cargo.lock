@@ -2367,6 +2367,7 @@ name = "musick"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "libloading",
  "musick-audio",
  "musick-core",
  "raw-window-handle",

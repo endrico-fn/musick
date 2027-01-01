@@ -15,6 +15,7 @@ use crate::state::{AppState, is_wayland_session};
 pub struct SettingsSnapshot {
     pub config: AppConfig,
     pub effective_native_titlebar: bool,
+    pub tray_available: bool,
     pub audio_devices: Vec<AudioDevice>,
     pub cache_usage_bytes: u64,
     pub downloads_usage_bytes: u64,
@@ -50,6 +51,7 @@ pub async fn get_settings_snapshot(state: State<'_, AppState>) -> Result<Setting
     Ok(SettingsSnapshot {
         config,
         effective_native_titlebar: state.native_titlebar_active.load(Ordering::SeqCst),
+        tray_available: crate::tray::is_available(),
         audio_devices,
         cache_usage_bytes,
         downloads_usage_bytes,

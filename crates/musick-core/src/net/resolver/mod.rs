@@ -10,7 +10,7 @@ pub use self::format_select::select_best_audio_stream;
 pub use self::hls::select_audio_hls_playlist;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -59,18 +59,14 @@ pub struct StreamResolver {
 }
 
 impl StreamResolver {
-    pub fn new(net: NetClient, paths: &AppPaths, resource_dir: Option<PathBuf>) -> Self {
+    pub fn new(net: NetClient, paths: &AppPaths, resource_dir: Option<&Path>) -> Self {
         let bin_name = if cfg!(target_os = "windows") {
             "yt-dlp.exe"
         } else {
             "yt-dlp"
         };
 
-        let mut candidates = Vec::new();
-        if let Some(res) = resource_dir {
-            candidates.push(res.join(bin_name));
-        }
-        candidates.push(paths.bin_dir().join(bin_name));
+        let candidates = ytdlp_binary_candidates(resource_dir, &paths.bin_dir(), bin_name);
 
         Self {
             net,
@@ -227,5 +223,46 @@ impl StreamResolver {
             .read()
             .await
             .is_some_and(|until| Instant::now() < until)
+    }
+}
+
+fn ytdlp_binary_candidates(
+    resource_dir: Option<&Path>,
+    bin_dir: &Path,
+    bin_name: &str,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(res) = resource_dir {
+        candidates.push(res.join(bin_name));
+        // Tauri preserves the `resources/` glob prefix in release bundles, so a
+        // sidecar staged as `resources/yt-dlp` lands under this subdirectory.
+        candidates.push(res.join("resources").join(bin_name));
+    }
+    candidates.push(bin_dir.join(bin_name));
+    candidates
+}
+
+#[cfg(test)]
+mod ytdlp_candidate_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::ytdlp_binary_candidates;
+
+    #[test]
+    fn includes_resources_subdir_for_bundled_ytdlp() {
+        let resource_dir = Path::new("/app/usr/lib/musick");
+        let bin_dir = Path::new("/home/user/.local/share/musick/bin");
+        let candidates = ytdlp_binary_candidates(Some(resource_dir), bin_dir, "yt-dlp");
+
+        assert!(candidates.contains(&resource_dir.join("yt-dlp")));
+        assert!(candidates.contains(&resource_dir.join("resources").join("yt-dlp")));
+        assert!(candidates.contains(&bin_dir.join("yt-dlp")));
+    }
+
+    #[test]
+    fn falls_back_to_bin_dir_without_resource_dir() {
+        let bin_dir = PathBuf::from("/home/user/.local/share/musick/bin");
+        let candidates = ytdlp_binary_candidates(None, &bin_dir, "yt-dlp");
+        assert_eq!(candidates, vec![bin_dir.join("yt-dlp")]);
     }
 }

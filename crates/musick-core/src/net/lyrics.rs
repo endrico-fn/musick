@@ -261,8 +261,7 @@ fn parse_lrclib_object(val: &Value, track: &Track) -> Option<Lyrics> {
         .get("lyricsfile")
         .and_then(Value::as_str)
         .filter(|s| has_word_sync || !s.trim().is_empty())
-        .map(Lyrics::parse_lyricsfile)
-        .unwrap_or_default();
+        .map_or_default(Lyrics::parse_lyricsfile);
     if synced.is_empty() {
         synced = synced_raw.map_or_default(|raw| {
             if raw.contains("<tt") || raw.contains("<p begin=") {

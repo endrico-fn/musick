@@ -94,7 +94,7 @@ impl AppState {
                 Arc::new(MockAudioBackend::new(Some(audio_tx)))
             }
         };
-        let resolver = StreamResolver::new(net.clone(), &paths, resource_dir);
+        let resolver = StreamResolver::new(net.clone(), &paths, resource_dir.as_deref());
 
         let session = PlaybackSession::load(&paths);
         let mut queue = QueueManager::default();

@@ -94,7 +94,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                let hide = state.config.try_read().map_or(true, |c| c.close_to_tray);
+                // Without a live tray icon, hiding would strand the process with
+                // no window and no way to restore it; close must quit instead.
+                let hide = crate::tray::is_available()
+                    && state.config.try_read().map_or(true, |c| c.close_to_tray);
                 if hide {
                     state.persist_session_blocking();
                     api.prevent_close();

@@ -12,9 +12,9 @@ use crate::storage::DiskCache;
 
 const MAX_ENTRIES: usize = 64;
 const MAX_LINKS_ENTRIES: usize = 256;
-const HOME_DISK_TTL: Duration = Duration::from_secs(1800);
+const HOME_DISK_TTL: Duration = Duration::from_mins(30);
 const BROWSE_DISK_TTL: Duration = Duration::from_hours(6);
-const LINKS_CACHE_TTL: Duration = Duration::from_secs(1800);
+const LINKS_CACHE_TTL: Duration = Duration::from_mins(30);
 const LINKS_DISK_TTL: Duration = Duration::from_hours(24);
 
 #[derive(Clone)]
