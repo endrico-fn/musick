@@ -268,6 +268,8 @@ export interface AppConfig {
   auto_radio: boolean;
   use_native_titlebar: boolean;
   close_to_tray: boolean;
+  auto_check_updates: boolean;
+  skipped_update_version: string | null;
   lyrics_translate_lang: string;
   catalog_region: string;
 }

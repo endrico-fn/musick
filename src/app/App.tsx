@@ -17,6 +17,7 @@ import { useLibraryStore } from "@/stores/library";
 import { type Route, useNavigationStore } from "@/stores/navigation";
 import { usePlaybackStore } from "@/stores/playback";
 import { useSettingsStore } from "@/stores/settings";
+import { useUpdaterStore } from "@/stores/updater";
 
 import { bindKeyboardShortcuts } from "./shortcuts";
 import { subscribeTauriEvents } from "./tauri-events";
@@ -73,6 +74,7 @@ export function App() {
     void useLibraryStore.getState().refresh();
     void useDownloadsStore.getState().refresh();
     void usePlaybackStore.getState().hydrate();
+    void useUpdaterStore.getState().hydrate();
 
     const unbindKeys = bindKeyboardShortcuts();
     let cancelled = false;

@@ -13,6 +13,8 @@ const BASE_CONFIG: AppConfig = {
   auto_radio: true,
   use_native_titlebar: false,
   close_to_tray: true,
+  auto_check_updates: true,
+  skipped_update_version: null,
   lyrics_translate_lang: "en",
   catalog_region: "US",
 };
