@@ -9,7 +9,7 @@ use crate::domain::Track;
 
 use super::client::NetClient;
 
-const META_UA: &str = "musick/0.2.0 (https://github.com/endrico-fn/musick)";
+const META_UA: &str = "musick/0.2.1 (https://github.com/endrico-fn/musick)";
 const CACHE_TTL: Duration = Duration::from_hours(6);
 const GLOBAL_TIMEOUT: Duration = Duration::from_millis(2400);
 

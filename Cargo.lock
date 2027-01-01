@@ -2386,7 +2386,7 @@ dependencies = [
 
 [[package]]
 name = "musick"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2413,7 +2413,7 @@ dependencies = [
 
 [[package]]
 name = "musick-audio"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "libloading",
@@ -2425,7 +2425,7 @@ dependencies = [
 
 [[package]]
 name = "musick-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
