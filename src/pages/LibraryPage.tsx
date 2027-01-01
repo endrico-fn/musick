@@ -138,8 +138,8 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
       </div>
 
       <DataReveal key={tab}>
-          {tab === "playlists" ? (
-            <div className="space-y-5">
+        {tab === "playlists" ? (
+          <div className="space-y-5">
             {!q ? (
               <div className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle/80 bg-bg-surface/65 p-4 transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated/80">
                 <button
