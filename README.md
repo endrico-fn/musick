@@ -12,12 +12,44 @@ No account walls, no cookies, no algorithmic clutter, no forced loudness DSP. Ju
 - **Local-first library** — likes, playlists, saved albums, followed artists, and history live in local SQLite with portable JSON and M3U8 import/export.
 - **Obsidian minimal UI** — neutral dark canvas, keyboard-first controls, low memory footprint.
 
-## Download
+## Quick Install
 
-Grab the latest build from [Releases](https://github.com/endrico-fn/musick/releases):
+### Linux (Universal, zero `sudo`)
+
+Installs the AppImage to `~/.local/share/musick/app/`, links `~/.local/bin/musick`, adds app menu integration with icons, verifies SHA-256, and supports 1-click GUI auto-updates:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/endrico-fn/musick/main/install.sh | sh
+```
+
+To uninstall (preserves your library, downloads, and settings):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/endrico-fn/musick/main/install.sh | sh -s -- --uninstall
+```
+
+Pass `--purge` alongside `--uninstall` to also remove local data, config, cache, and state directories.
+
+### Windows (PowerShell)
+
+Installs the x64 NSIS build for the current user (no elevation required) after SHA-256 verification:
+
+```powershell
+irm https://raw.githubusercontent.com/endrico-fn/musick/main/install.ps1 | iex
+```
+
+To uninstall:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/endrico-fn/musick/main/install.ps1))) -Uninstall
+```
+
+### Manual Downloads
+
+Grab the latest release and `SHA256SUMS.txt` from [Releases](https://github.com/endrico-fn/musick/releases):
 
 - **Linux (Arch / NixOS / any distro):** `musick_*_amd64.AppImage`
-  ```bash
+  ```sh
   chmod +x musick_*_amd64.AppImage
   ./musick_*_amd64.AppImage
   ```
@@ -25,7 +57,7 @@ Grab the latest build from [Releases](https://github.com/endrico-fn/musick/relea
 - **Fedora / openSUSE / RHEL:** `sudo dnf install ./musick-*.x86_64.rpm`
 - **Windows (x64):** run `musick_*_x64-setup.exe`
 
-*(On Linux, `.deb`/`.rpm` add `musick` to your app menu automatically. For AppImage integration, Gear Lever or AppImageLauncher work out of the box.)*
+*(AppImage and Windows installs support 1-click in-app auto-updates on signed releases. `.deb` and `.rpm` installs receive in-app update notifications linking to the release page.)*
 
 ## Shortcuts
 
@@ -62,6 +94,19 @@ pnpm check:frontend
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+### Enabling Signed Auto-Updates (Maintainers)
+
+1. Generate a minisign signing keypair:
+
+   ```sh
+   pnpm tauri signer generate -w ~/.tauri/musick.key
+   ```
+
+2. Paste the public key from `~/.tauri/musick.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+3. Add the contents of `~/.tauri/musick.key` as `TAURI_SIGNING_PRIVATE_KEY` in GitHub Repository Secrets (**Settings → Secrets and variables → Actions**). If you set a key password, also add it as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+Tagged `v*` releases will then build with `src-tauri/tauri.release.conf.json` to attach `.sig` signatures and `latest.json` alongside `SHA256SUMS.txt`.
 
 ## License
 
