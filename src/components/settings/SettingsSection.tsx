@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Switch } from "@/components/primitives/Switch";
+import { cn } from "@/lib/cn";
 
 export function SettingsCard({
   kicker,
@@ -27,19 +28,21 @@ export function SettingsToggleRow({
   description,
   checked,
   onChange,
+  disabled = false,
 }: {
   title: string;
   description: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className={cn("flex items-center justify-between gap-4", disabled && "opacity-60")}>
       <div className="space-y-0.5">
         <p className="text-body font-medium text-text-primary">{title}</p>
         <p className="text-meta text-text-muted">{description}</p>
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} ariaLabel={title} />
+      <Switch checked={checked} onCheckedChange={onChange} ariaLabel={title} disabled={disabled} />
     </div>
   );
 }

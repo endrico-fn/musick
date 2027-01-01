@@ -9,6 +9,7 @@ import { clearTrackLinkCache } from "@/lib/track-navigation";
 interface SettingsStore {
   config: AppConfig;
   effectiveNativeTitlebar: boolean;
+  trayAvailable: boolean;
   audioDevices: AudioDevice[];
   cacheUsageBytes: number;
   downloadsUsageBytes: number;
@@ -40,6 +41,7 @@ let settingsPatchSeq = 0;
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
   config: DEFAULT_CONFIG,
   effectiveNativeTitlebar: DEFAULT_CONFIG.use_native_titlebar,
+  trayAvailable: true,
   audioDevices: [{ name: "auto", description: "Default System Output" }],
   cacheUsageBytes: 0,
   downloadsUsageBytes: 0,
@@ -55,6 +57,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       set({
         config: snap.config,
         effectiveNativeTitlebar: snap.effective_native_titlebar,
+        trayAvailable: snap.tray_available,
         audioDevices:
           snap.audio_devices.length > 0
             ? snap.audio_devices
