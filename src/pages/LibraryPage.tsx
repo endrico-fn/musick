@@ -138,133 +138,133 @@ export function LibraryPage({ tab }: { tab: LibraryTab }) {
       </div>
 
       <DataReveal key={tab}>
-        {tab === "playlists" ? (
-          <div className="space-y-5">
-          {!q ? (
-            <div className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle/80 bg-bg-surface/65 p-4 transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated/80">
-              <button
-                type="button"
-                onClick={() => navigate({ page: "liked" })}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
-              >
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-border-strong/70 bg-bg-elevated text-text-primary">
-                  <Heart className="h-5 w-5 fill-current" strokeWidth={1.6} />
-                </span>
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block truncate text-section font-semibold text-text-primary">
-                    Liked Songs
-                  </span>
-                  <span className="block font-mono text-meta text-text-muted">
-                    {formatTrackCount(likedTracks.length)} saved
-                  </span>
-                </span>
-              </button>
-              {likedTracks.length > 0 ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void api.playTracks(likedTracks, 0, false, "Liked Songs")}
+          {tab === "playlists" ? (
+            <div className="space-y-5">
+            {!q ? (
+              <div className="group flex items-center justify-between gap-4 rounded-xl border border-border-subtle/80 bg-bg-surface/65 p-4 transition-colors duration-fast hover:border-border-strong hover:bg-bg-elevated/80">
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: "liked" })}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.6} /> Play
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-border-strong/70 bg-bg-elevated text-text-primary">
+                    <Heart className="h-5 w-5 fill-current" strokeWidth={1.6} />
+                  </span>
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block truncate text-section font-semibold text-text-primary">
+                      Liked Songs
+                    </span>
+                    <span className="block font-mono text-meta text-text-muted">
+                      {formatTrackCount(likedTracks.length)} saved
+                    </span>
+                  </span>
+                </button>
+                {likedTracks.length > 0 ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void api.playTracks(likedTracks, 0, false, "Liked Songs")}
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.6} /> Play
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
 
-          {filteredPlaylists.length === 0 ? (
+            {filteredPlaylists.length === 0 ? (
+              <EmptyState
+                title={q ? "No Matching Playlists" : "No Playlists Yet"}
+                description={
+                  q
+                    ? `No playlists match "${filterText.trim()}".`
+                    : "Create a playlist or import an M3U8 file to organize your music."
+                }
+              />
+            ) : (
+              <MediaGrid>
+                {filteredPlaylists.map((pl) => (
+                  <LocalPlaylistCard key={pl.id} playlist={pl} />
+                ))}
+              </MediaGrid>
+            )}
+          </div>
+        ) : null}
+
+        {tab === "downloads" ? (
+          <LibraryDownloadsTab
+            downloads={downloads}
+            filterQuery={filterText}
+            activeTrackId={activeTrackId}
+          />
+        ) : null}
+
+        {tab === "albums" ? (
+          filteredAlbums.length === 0 ? (
             <EmptyState
-              title={q ? "No Matching Playlists" : "No Playlists Yet"}
+              title={q ? "No Matching Albums" : "No Saved Albums"}
               description={
                 q
-                  ? `No playlists match "${filterText.trim()}".`
-                  : "Create a playlist or import an M3U8 file to organize your music."
+                  ? `No saved albums match "${filterText.trim()}".`
+                  : "Bookmark albums from search results or album pages."
               }
             />
           ) : (
             <MediaGrid>
-              {filteredPlaylists.map((pl) => (
-                <LocalPlaylistCard key={pl.id} playlist={pl} />
+              {filteredAlbums.map((al) => (
+                <AlbumCard key={al.browse_id} album={al} />
               ))}
             </MediaGrid>
-          )}
-        </div>
-      ) : null}
+          )
+        ) : null}
 
-      {tab === "downloads" ? (
-        <LibraryDownloadsTab
-          downloads={downloads}
-          filterQuery={filterText}
-          activeTrackId={activeTrackId}
-        />
-      ) : null}
-
-      {tab === "albums" ? (
-        filteredAlbums.length === 0 ? (
-          <EmptyState
-            title={q ? "No Matching Albums" : "No Saved Albums"}
-            description={
-              q
-                ? `No saved albums match "${filterText.trim()}".`
-                : "Bookmark albums from search results or album pages."
-            }
-          />
-        ) : (
-          <MediaGrid>
-            {filteredAlbums.map((al) => (
-              <AlbumCard key={al.browse_id} album={al} />
-            ))}
-          </MediaGrid>
-        )
-      ) : null}
-
-      {tab === "artists" ? (
-        filteredArtists.length === 0 ? (
-          <EmptyState
-            title={q ? "No Matching Artists" : "No Followed Artists"}
-            description={
-              q
-                ? `No followed artists match "${filterText.trim()}".`
-                : "Follow artists on their profile pages for quick access."
-            }
-          />
-        ) : (
-          <MediaGrid>
-            {filteredArtists.map((ar) => (
-              <MediaCard
-                key={ar.browse_id}
-                title={ar.name}
-                subtitle={ar.subscribers}
-                thumbnailUrl={ar.thumbnail_url}
-                circular
-                onClick={() => navigate({ page: "artist", browseId: ar.browse_id })}
-              />
-            ))}
-          </MediaGrid>
-        )
-      ) : null}
-
-      {tab === "history" ? (
-        filteredHistory.length === 0 ? (
-          <EmptyState
-            title={q ? "No Matching History" : "No Playback History"}
-            description={
-              q
-                ? `No recently played tracks match "${filterText.trim()}".`
-                : "Tracks you play appear here in chronological order."
-            }
-          />
-        ) : (
-          <div className="space-y-2">
-            <TrackTableHeader />
-            <VirtualizedTrackList
-              tracks={filteredHistory}
-              activeTrackId={activeTrackId}
-              keyPrefix="hist-"
-              onPlayTrack={(idx) => void api.playTracks(filteredHistory, idx, false, "History")}
+        {tab === "artists" ? (
+          filteredArtists.length === 0 ? (
+            <EmptyState
+              title={q ? "No Matching Artists" : "No Followed Artists"}
+              description={
+                q
+                  ? `No followed artists match "${filterText.trim()}".`
+                  : "Follow artists on their profile pages for quick access."
+              }
             />
-          </div>
-        )
-      ) : null}
+          ) : (
+            <MediaGrid>
+              {filteredArtists.map((ar) => (
+                <MediaCard
+                  key={ar.browse_id}
+                  title={ar.name}
+                  subtitle={ar.subscribers}
+                  thumbnailUrl={ar.thumbnail_url}
+                  circular
+                  onClick={() => navigate({ page: "artist", browseId: ar.browse_id })}
+                />
+              ))}
+            </MediaGrid>
+          )
+        ) : null}
+
+        {tab === "history" ? (
+          filteredHistory.length === 0 ? (
+            <EmptyState
+              title={q ? "No Matching History" : "No Playback History"}
+              description={
+                q
+                  ? `No recently played tracks match "${filterText.trim()}".`
+                  : "Tracks you play appear here in chronological order."
+              }
+            />
+          ) : (
+            <div className="space-y-2">
+              <TrackTableHeader />
+              <VirtualizedTrackList
+                tracks={filteredHistory}
+                activeTrackId={activeTrackId}
+                keyPrefix="hist-"
+                onPlayTrack={(idx) => void api.playTracks(filteredHistory, idx, false, "History")}
+              />
+            </div>
+          )
+        ) : null}
       </DataReveal>
     </div>
   );
