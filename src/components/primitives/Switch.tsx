@@ -7,16 +7,24 @@ interface SwitchProps {
   onCheckedChange: (checked: boolean) => void;
   ariaLabel: string;
   className?: string;
+  disabled?: boolean;
 }
 
-export function Switch({ checked, onCheckedChange, ariaLabel, className }: SwitchProps) {
+export function Switch({
+  checked,
+  onCheckedChange,
+  ariaLabel,
+  className,
+  disabled = false,
+}: SwitchProps) {
   return (
     <RadixSwitch.Root
       checked={checked}
       onCheckedChange={onCheckedChange}
       aria-label={ariaLabel}
+      disabled={disabled}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border-strong bg-bg-elevated transition-colors duration-fast ease-utilitarian data-[state=checked]:border-accent data-[state=checked]:bg-accent",
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border-strong bg-bg-elevated transition-colors duration-fast ease-utilitarian data-[state=checked]:border-accent data-[state=checked]:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
     >

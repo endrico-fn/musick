@@ -111,6 +111,7 @@ export function createDevMockCommand(cmd: string, args: Record<string, unknown> 
       return {
         config: state.config,
         effective_native_titlebar: false,
+        tray_available: true,
         audio_devices: [{ name: "auto", description: "Default System Output" }],
         cache_usage_bytes: 18 * 1024 * 1024,
         downloads_usage_bytes: 0,

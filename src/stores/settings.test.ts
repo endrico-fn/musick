@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/api/commands";
-import type { AppConfig, UpdatedSettings } from "@/api/types";
+import type { AppConfig, SettingsSnapshot, UpdatedSettings } from "@/api/types";
 import { useSettingsStore } from "@/stores/settings";
 
 const BASE_CONFIG: AppConfig = {
@@ -84,5 +84,25 @@ describe("useSettingsStore patchConfig safety", () => {
     await useSettingsStore.getState().patchConfig({ use_native_titlebar: true });
     expect(useSettingsStore.getState().config.use_native_titlebar).toBe(true);
     expect(useSettingsStore.getState().effectiveNativeTitlebar).toBe(false);
+  });
+
+  it("hydrates tray availability from the settings snapshot", async () => {
+    const snapshot: SettingsSnapshot = {
+      config: { ...BASE_CONFIG },
+      effective_native_titlebar: false,
+      tray_available: false,
+      audio_devices: [],
+      cache_usage_bytes: 0,
+      downloads_usage_bytes: 0,
+      config_dir: "",
+      data_dir: "",
+      cache_dir: "",
+      state_dir: "",
+    };
+    vi.spyOn(api, "getSettingsSnapshot").mockResolvedValueOnce(snapshot);
+
+    await useSettingsStore.getState().hydrate();
+
+    expect(useSettingsStore.getState().trayAvailable).toBe(false);
   });
 });
