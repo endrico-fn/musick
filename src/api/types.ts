@@ -277,6 +277,7 @@ export interface AppConfig {
 export interface SettingsSnapshot {
   config: AppConfig;
   effective_native_titlebar: boolean;
+  tray_available: boolean;
   audio_devices: AudioDevice[];
   cache_usage_bytes: number;
   downloads_usage_bytes: number;

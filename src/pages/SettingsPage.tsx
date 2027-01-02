@@ -27,6 +27,7 @@ const QUALITY_OPTIONS: { id: AudioQuality; label: string }[] = [
 export function SettingsPage() {
   const config = useSettingsStore((s) => s.config);
   const effectiveNativeTitlebar = useSettingsStore((s) => s.effectiveNativeTitlebar);
+  const trayAvailable = useSettingsStore((s) => s.trayAvailable);
   const audioDevices = useSettingsStore((s) => s.audioDevices);
   const cacheUsageBytes = useSettingsStore((s) => s.cacheUsageBytes);
   const configDir = useSettingsStore((s) => s.configDir);
@@ -41,6 +42,9 @@ export function SettingsPage() {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const titlebarPendingRestart = effectiveNativeTitlebar !== config.use_native_titlebar;
+  const closeToTrayDescription = trayAvailable
+    ? "Keep playback running in the background when closing the main window."
+    : "System tray is unavailable in this runtime, so closing the window quits musick.";
 
   const updateSetting = async (patch: Partial<AppConfig>) => {
     try {
@@ -220,8 +224,9 @@ export function SettingsPage() {
           />
           <SettingsToggleRow
             title="Close Window to System Tray"
-            description="Keep playback running in the background when closing the main window."
-            checked={config.close_to_tray}
+            description={closeToTrayDescription}
+            checked={trayAvailable && config.close_to_tray}
+            disabled={!trayAvailable}
             onChange={(v) => void updateSetting({ close_to_tray: v })}
           />
         </div>
